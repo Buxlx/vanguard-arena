@@ -1,0 +1,166 @@
+<title>Vanguard Arena</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rajdhani:wght@500;700&display=swap">
+<style>
+  /* Single committed look: dark navy game screen. Full-bleed canvas with a DOM overlay for HUD and menus. */
+  :root {
+    --navy: #14102b;
+    --coral: #ff5d5d;
+    --teal: #19d3c5;
+    --sun: #ffd23f;
+    --violet: #8a5cff;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; margin: 0; padding: 0; background: var(--navy); color: #fff; overflow: hidden; }
+  body { font-family: Rajdhani, system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: var(--navy); touch-action: none; }
+  #ui { position: fixed; inset: 0; pointer-events: none; }
+  #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; background: var(--navy); font-family: Bungee, Impact, system-ui, sans-serif; font-size: 22px; letter-spacing: .08em; color: var(--sun); z-index: 50; text-align: center; padding: 24px; }
+  #boot[hidden] { display: none; }
+  #boot small { display: block; margin-top: 12px; font-family: Rajdhani, system-ui, sans-serif; font-size: 16px; letter-spacing: 0; color: #b9b3d8; }
+</style>
+
+<canvas id="game"></canvas>
+<div id="ui"></div>
+<div id="boot"><span id="boottitle">LOADING ARENA</span><small id="bootmsg">Compiling shaders...</small></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+  window.VA = {};
+  (function () {
+    var handlers = {};
+    VA.bus = {
+      on: function (n, f) { (handlers[n] = handlers[n] || []).push(f); },
+      emit: function (n) {
+        var list = handlers[n]; if (!list) return;
+        var args = Array.prototype.slice.call(arguments, 1);
+        for (var i = 0; i < list.length; i++) {
+          try { list[i].apply(null, args); } catch (e) { console.error('bus handler error for ' + n, e); }
+        }
+      }
+    };
+    VA.state = { playing: false, paused: false, score: 0, wave: 0 };
+    VA.clock = { time: 0 };
+    VA.input = { moveX: 0, moveY: 0, lookDX: 0, lookDY: 0, fire: false, jump: false, reload: false, switchWeapon: false, aim: false, grenade: false, grenadeSwitch: false, weaponSlot: -1, viewToggle: false };
+    VA.addScore = function (n) { VA.state.score += n; VA.bus.emit('score', VA.state.score); };
+    VA.SPAWN = typeof THREE !== 'undefined' ? new THREE.Vector3(0, 0, 8) : null;
+
+    // Settings (persisted per browser; always works without storage).
+    var DEFAULTS = { sens: 1, fov: 78, quality: 'high', invertY: false, touchScale: 1, touchOpacity: 0.85, difficulty: 'normal', showFps: false, style: 'toon', view: 'first' };
+    var KEY = 'va_settings_v1';
+    VA.settings = {};
+    function assign(src) { for (var k in DEFAULTS) { VA.settings[k] = (src && src[k] !== undefined) ? src[k] : DEFAULTS[k]; } }
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
+    assign(saved);
+    VA.saveSettings = function () {
+      try { localStorage.setItem(KEY, JSON.stringify(VA.settings)); } catch (e) { /* storage unavailable */ }
+      VA.bus.emit('settings', VA.settings);
+    };
+    VA.resetSettings = function () { assign(null); VA.saveSettings(); };
+    var DIFF = { easy: { dmg: 0.6, hp: 0.8, spawn: 0.8 }, normal: { dmg: 1, hp: 1, spawn: 1 }, hard: { dmg: 1.4, hp: 1.25, spawn: 1.2 } };
+    VA.diff = function () { return DIFF[VA.settings.difficulty] || DIFF.normal; };
+
+    // Human operators the player can choose on the home screen.
+    VA.CHARACTERS = [
+      { id: 'rook', name: 'ROOK', role: 'Assault', perk: 'Steady Aim', desc: 'Balanced soldier. 25% less recoil.', hp: 150, speed: 1.0, recoil: 0.75, healMult: 1, killHeal: 0, startShield: 0, startGrenades: 0, skin: '#e0ac86', hair: '#2b1d14', outfit: '#3f6e55', accent: '#ffd23f' },
+      { id: 'vega', name: 'VEGA', role: 'Scout', perk: 'Sprinter', desc: 'Fast and light. Starts with extra grenades.', hp: 125, speed: 1.12, recoil: 1, healMult: 1, killHeal: 0, startShield: 0, startGrenades: 1, skin: '#8d5a3c', hair: '#0f0f14', outfit: '#2f5fa8', accent: '#19d3c5' },
+      { id: 'brick', name: 'BRICK', role: 'Heavy', perk: 'Armoured', desc: 'Slow but tough. Starts with a shield.', hp: 210, speed: 0.94, recoil: 0.9, healMult: 1, killHeal: 0, startShield: 25, skin: '#c98f6a', hair: '#5b3a20', outfit: '#7a3b3b', accent: '#ff9f1c' },
+      { id: 'mara', name: 'MARA', role: 'Medic', perk: 'Field Medic', desc: 'Heals on every kill and gets more from pickups.', hp: 140, speed: 1.0, recoil: 1, healMult: 1.25, killHeal: 4, startShield: 0, startGrenades: 0, skin: '#f1c6a5', hair: '#a8421f', outfit: '#e8eef2', accent: '#ff5d5d' }
+    ];
+    VA.MODES = {
+      survival: { id: 'survival', label: 'SURVIVAL', desc: 'Endless waves. Easy enemies first, tougher ones later.', scoreMult: 1 },
+      blitz: { id: 'blitz', label: 'BLITZ', desc: 'Fast swarms, short breaks, double score.', scoreMult: 2 },
+      bossrush: { id: 'bossrush', label: 'BOSS RUSH', desc: 'A boss every wave, with extra loot.', scoreMult: 1.5 }
+    };
+    VA.GRENADES = { frag: { label: 'FRAG', color: '#ff5d5d' }, stun: { label: 'STUN', color: '#8a5cff' }, fire: { label: 'FIRE', color: '#ff9f1c' } };
+    var PKEY = 'va_profile_v1';
+    VA.profile = { mode: 'survival', character: 'rook' };
+    try {
+      var sp = JSON.parse(localStorage.getItem(PKEY) || 'null');
+      if (sp && VA.MODES[sp.mode]) VA.profile.mode = sp.mode;
+      if (sp && VA.CHARACTERS.some(function (c) { return c.id === sp.character; })) VA.profile.character = sp.character;
+    } catch (e) { /* storage unavailable */ }
+    VA.saveProfile = function () {
+      try { localStorage.setItem(PKEY, JSON.stringify(VA.profile)); } catch (e) { /* storage unavailable */ }
+      VA.bus.emit('profile', VA.profile);
+    };
+    VA.character = function () {
+      for (var i = 0; i < VA.CHARACTERS.length; i++) if (VA.CHARACTERS[i].id === VA.profile.character) return VA.CHARACTERS[i];
+      return VA.CHARACTERS[0];
+    };
+
+    VA.Game = {
+      start: function () {
+        VA.state.score = 0;
+        VA.state.wave = 0;
+        VA.state.paused = false;
+        VA.state.playing = true;
+        if (VA.Enemies) VA.Enemies.clear();
+        if (VA.Pickups) VA.Pickups.clear();
+        if (VA.Player) VA.Player.reset();
+        VA.bus.emit('score', 0);
+        VA.bus.emit('start');
+        if (VA.Pickups && VA.Pickups.startRound) VA.Pickups.startRound();
+        if (VA.Enemies) VA.Enemies.startWaves();
+      },
+      over: function () {
+        if (!VA.state.playing) return;
+        VA.state.playing = false;
+        VA.state.paused = false;
+        if (VA.Enemies) VA.Enemies.stop();
+        VA.input.fire = false;
+        VA.bus.emit('gameover', VA.state.score, VA.state.wave);
+      }
+    };
+    VA.bus.on('wave', function (n) { VA.state.wave = n; });
+  })();
+</script>
+<script src="js/world.js"></script>
+<script src="js/player.js"></script>
+<script src="js/enemies.js"></script>
+<script src="js/pickups.js"></script>
+<script src="js/ui.js"></script>
+<script>
+  (function () {
+    var boot = document.getElementById('boot');
+    var msg = document.getElementById('bootmsg');
+    function fail(text, err) {
+      boot.hidden = false;
+      document.getElementById('boottitle').textContent = 'COULD NOT START';
+      msg.textContent = text;
+      if (err) console.error(err);
+    }
+    if (typeof THREE === 'undefined') { fail('three.js did not load. Check your connection and reload.'); return; }
+    var missing = ['World', 'Player', 'Enemies', 'Pickups', 'UI'].filter(function (k) { return !VA[k]; });
+    if (missing.length) { fail('Missing modules: ' + missing.join(', ')); return; }
+    try {
+      VA.World.init(document.getElementById('game'));
+      VA.Player.init();
+      VA.Enemies.init();
+      VA.Pickups.init();
+      VA.UI.init();
+    } catch (e) { fail('Startup error: ' + (e && e.message ? e.message : e), e); return; }
+
+    var last = performance.now();
+    function frame(now) {
+      var dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      VA.clock.time += dt;
+      try {
+        if (VA.state.playing && !VA.state.paused) {
+          VA.Player.update(dt);
+          VA.Enemies.update(dt);
+          VA.Pickups.update(dt);
+        } else if (!VA.state.playing && VA.Enemies && VA.Enemies.update) {
+          VA.Enemies.update(dt);
+        }
+        VA.World.render(dt);
+      } catch (e) { console.error('frame error', e); }
+      requestAnimationFrame(frame);
+    }
+    boot.hidden = true;
+    requestAnimationFrame(frame);
+  })();
+</script>
