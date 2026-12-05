@@ -37,3 +37,16 @@ Built iteratively across many rounds; never tested in a real browser during
 development (no sandboxed browser was available), only checked for valid
 JavaScript (`node --check`) at every step. Expect some rough edges, especially
 around the third-person body/weapon pose.
+
+## `unreal/VanguardArena/`
+
+A separate, parallel effort: a from-scratch Unreal Engine 5.4 C++ gameplay
+skeleton (operator data assets, health/ability components, a shared
+third-person character base class, four operator subclasses, lobby/match game
+modes) built from a formal UE5 design specification. It shares this project's
+operator names, classes, and colors but is otherwise independent of the
+three.js code above — no meshes, animations, levels, or UI were produced for
+it (no 3D tooling or Unreal Engine installation was available to build it
+with), and none of its code has been compiled or tested. See
+`unreal/VanguardArena/DESIGN_NOTES.md` for the full, specific list of what
+works, what's unverified, and what's genuinely missing before it would run.
