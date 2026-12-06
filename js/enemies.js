@@ -31,6 +31,31 @@
   };
   var BOSS = { bagel: 1, toaster: 1 };
 
+  // Chibi-toon squash applied uniformly across the whole roster: a bit wider
+  // and a bit shorter than each creature's hand-built proportions, for a
+  // toyetic silhouette matching the stylised reference art, without touching
+  // any of the many hand-placed part() offsets inside each builder. Bosses
+  // get a lighter touch so they stay imposing. Collision radius/height (DEFS
+  // above) are untouched - this only reshapes the visual mesh.
+  var CHIBI_SQUASH = {
+    bumbler: { x: 1.12, y: 0.85, z: 1.12 },
+    zoomkin: { x: 1.1, y: 0.88, z: 1.1 },
+    gunner: { x: 1.12, y: 0.85, z: 1.12 },
+    bagel: { x: 1.08, y: 0.92, z: 1.08 },
+    lampwick: { x: 1.12, y: 0.85, z: 1.12 },
+    mortar: { x: 1.1, y: 0.88, z: 1.1 },
+    pigeon: { x: 1.08, y: 0.92, z: 1.08 },
+    jelly: { x: 1.05, y: 0.95, z: 1.05 },
+    gauze: { x: 1.1, y: 0.88, z: 1.1 },
+    oven: { x: 1.08, y: 0.9, z: 1.08 },
+    toaster: { x: 1.06, y: 0.94, z: 1.06 }
+  };
+  function applyChibiSquash(e) {
+    var sq = CHIBI_SQUASH[e.kind];
+    var node = e.parts && (e.parts.body || e.parts.jel);
+    if (sq && node) node.scale.set(sq.x, sq.y, sq.z);
+  }
+
   var E = VA.Enemies = {};
   VA.enemies = [];
 
@@ -728,6 +753,7 @@
     }
     var e = newEnemy(kind, o);
     BUILD[kind](e);
+    applyChibiSquash(e);
     if (px === undefined) { pickSpawn(); px = spawnPt.x; pz = spawnPt.z; }
     e.pos.set(px, 0, pz);
     if (kind === 'pigeon') { e.fly = true; e.hov = 6.5 + Math.random(); e.pos.y = e.hov; e.ang = Math.random() * TAU; e.dirC = Math.random() < 0.5 ? 1 : -1; }

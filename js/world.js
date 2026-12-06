@@ -915,6 +915,20 @@
 
     var markSpots = [[0, 8, 3.2], [-16, -4, 2.6], [16, -4, 2.6], [0, -16, 3.5], [-22, 16, 2.4], [22, 16, 2.4]];
     for (i = 0; i < markSpots.length; i++) groundMark(markSpots[i][0], markSpots[i][1], markSpots[i][2], 0x000000, 0.1);
+
+    // small rainbow crate piles - toy-box clusters of varied size/colour stacked
+    // two or three high, scattered where they don't block existing dressing/lanes.
+    var CRATE = [0x8a5cff, 0xff7fb3, 0xffc93c, 0xff6b5e, 0x25c9b4, 0x7be0a4, 0x4db8ff];
+    var cci = 0;
+    function cNext() { return CRATE[(cci++) % CRATE.length]; }
+    function cratePile(cx, cz) {
+      var s1 = sr(1.0, 1.3), s2 = sr(0.7, 0.95), s3 = sr(0.55, 0.75);
+      solid(cx, cz, s1, s1, s1, cNext(), 0);
+      solid(cx + s1 * 0.55, cz + sr(-0.1, 0.1), s2, s2, s2, cNext(), 0);
+      if (srnd() > 0.35) solid(cx + sr(-0.15, 0.2), cz + s1 * 0.5, s3, s3, s3, cNext(), s1 * 0.5);
+    }
+    var cratePileSpots = [[10, -20], [-10.5, 19], [25.5, -14.5], [-25, 14.5], [-2.5, 19.5]];
+    for (i = 0; i < cratePileSpots.length; i++) cratePile(cratePileSpots[i][0], cratePileSpots[i][1]);
   }
 
   // ------------------------------------------------------------ atmosphere
