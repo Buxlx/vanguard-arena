@@ -18,8 +18,10 @@
   var gradientMap = null;
   function getGradient() {
     if (gradientMap) return gradientMap;
-    // darker low steps than before: lighting is linear and the output is sRGB-encoded
-    var data = new Uint8Array([48, 150, 255]);
+    // brighter low step than before: a harsh near-black shadow band was muddying
+    // every lit character/floor surface and fighting the bright toon palette.
+    // lighting is linear and the output is sRGB-encoded.
+    var data = new Uint8Array([96, 182, 255]);
     gradientMap = new THREE.DataTexture(data, 3, 1, THREE.LuminanceFormat, THREE.UnsignedByteType);
     gradientMap.minFilter = THREE.NearestFilter;
     gradientMap.magFilter = THREE.NearestFilter;
@@ -42,7 +44,7 @@
     var c = new THREE.Color(color === undefined ? 0xffffff : color);
     if (!real) {
       c.getHSL(hslTmp);
-      if (hslTmp.s > 0.06) c.setHSL(hslTmp.h, Math.min(1, hslTmp.s * 1.2), hslTmp.l); // more vivid palette
+      if (hslTmp.s > 0.06) c.setHSL(hslTmp.h, Math.min(1, hslTmp.s * 1.3), hslTmp.l); // more vivid palette
     }
     c.convertSRGBToLinear();
     var p;
@@ -1143,7 +1145,7 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = real ? 1.0 : 1.18; // toon: a little brighter so colours stay punchy
+    renderer.toneMappingExposure = real ? 1.0 : 1.32; // toon: noticeably brighter so colours stay punchy
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     VA.renderer = renderer;
@@ -1159,9 +1161,9 @@
     if (real) buildEnvironment();
 
     // lights: warm sun + cool hemisphere (+ soft rim in toon)
-    var hemi = real ? new THREE.HemisphereLight(0xb8d4ff, 0x8d7e6a, 0.5) : new THREE.HemisphereLight(0xcfeaff, 0xf2d9b8, 0.95);
+    var hemi = real ? new THREE.HemisphereLight(0xb8d4ff, 0x8d7e6a, 0.5) : new THREE.HemisphereLight(0xcfeaff, 0xf2d9b8, 1.05);
     scene.add(hemi);
-    sun = new THREE.DirectionalLight(real ? 0xffe2b5 : 0xfff1d6, real ? 1.7 : 1.0);
+    sun = new THREE.DirectionalLight(real ? 0xffe2b5 : 0xfff1d6, real ? 1.7 : 1.25);
     sun.position.set(30, 50, 20);
     sun.castShadow = true;
     var ms = isTouch ? 1024 : 2048;

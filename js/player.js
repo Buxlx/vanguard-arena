@@ -246,6 +246,12 @@
     g.rotateX(Math.PI / 2); // axis along z
     return part(parent, g, hex, x, y, z);
   }
+  // round ball-joint / head primitive - matches the sphere accents already
+  // used throughout the enemy rigs, so the player reads as part of the same
+  // round-and-cute family instead of an all-flat-box outlier.
+  function ball(parent, r, hex, x, y, z) {
+    return part(parent, new THREE.SphereGeometry(r, 12, 9), hex, x, y, z);
+  }
 
   // ---------------------------------------------------------------- viewmodels
   function buildFlash(color, big) {
@@ -491,9 +497,9 @@
     torso.add(neck);
     var head = new THREE.Group();
     neck.add(head);
-    box(head, 0.34, 0.34, 0.34, 'skin', 0, 0.17, 0);
-    var hairMesh = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.36), (HM && HM.hair) || mat(0x2b1d14));
-    hairMesh.position.set(0, 0.3, -0.02);
+    ball(head, 0.2, 'skin', 0, 0.19, 0);
+    var hairMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.4), (HM && HM.hair) || mat(0x2b1d14));
+    hairMesh.position.set(0, 0.33, -0.02);
     if (VA.addOutline) { try { VA.addOutline(hairMesh, OUTLINE); } catch (e) { /* ignore */ } }
     head.add(hairMesh);
     bodyParts.head = head;
@@ -502,13 +508,14 @@
       var shoulder = new THREE.Group();
       shoulder.position.set(sign * 0.26, 0.38, 0);
       torso.add(shoulder);
-      box(shoulder, 0.11, 0.11, 0.11, 'outfit', 0, -0.02, 0);
+      ball(shoulder, 0.08, 'outfit', 0, -0.02, 0);
       var upper = new THREE.Group();
       shoulder.add(upper);
       box(upper, 0.11, 0.17, 0.11, 'outfit', 0, -0.09, 0);
       var elbow = new THREE.Group();
       elbow.position.set(0, -0.17, 0);
       upper.add(elbow);
+      ball(elbow, 0.06, 'skin', 0, 0, 0);
       var fore = new THREE.Group();
       elbow.add(fore);
       box(fore, 0.1, 0.16, 0.1, 'skin', 0, -0.08, 0);
@@ -526,6 +533,7 @@
       var thigh = new THREE.Group();
       thigh.position.set(sign * 0.12, -0.06, 0);
       hips.add(thigh);
+      ball(thigh, 0.09, 'outfit', 0, -0.02, 0);
       box(thigh, 0.15, 0.24, 0.17, 'outfit', 0, -0.12, 0);
       var shin = new THREE.Group();
       shin.position.set(0, -0.24, 0);
