@@ -231,7 +231,8 @@
     '.va-oc .fig{position:relative;height:clamp(130px,26vh,230px);display:flex;align-items:flex-end;justify-content:center;margin-bottom:2px}',
     '.va-oc .fig:before{content:"";position:absolute;left:-10%;right:-10%;bottom:-6px;top:35%;z-index:-1;opacity:.48;filter:blur(3px);background:radial-gradient(ellipse at 50% 100%,var(--c,var(--sun)) 0%,transparent 72%)}',
     '.va-oc .fig svg{height:100%;width:auto;display:block;overflow:visible;filter:drop-shadow(0 0 10px rgba(0,0,0,.5))}',
-    '.va-oc.sel .fig svg{animation:vaBob 1.4s ease-in-out infinite alternate}',
+    '.va-oc.sel .fig svg,.va-oc.sel .fig canvas{animation:vaBob 1.4s ease-in-out infinite alternate}',
+    '.va-oc .fig canvas{filter:drop-shadow(0 0 10px rgba(0,0,0,.5))}',
     '@keyframes vaBob{from{transform:translateY(0)}to{transform:translateY(-5px)}}',
     '.va-oc h4{letter-spacing:.05em;font-size:clamp(18px,3.8vmin,26px)}',
     '.va-oc .role{font-weight:700;font-size:clamp(11px,2.2vmin,14px);letter-spacing:.22em;color:var(--teal);margin:1px 0 6px;text-transform:uppercase}',
@@ -555,6 +556,131 @@
     f.style.width = Math.round(Math.max(6, Math.min(100, pct))) + '%';
     f.style.background = col;
   }
+  // ---------------------------------------------------------------- operator preview figures (real 3D, one per card)
+  // Each operator card gets its own tiny independent three.js scene showing
+  // the actual in-game chibi rig (VA.Player.buildFigure), recoloured to that
+  // operator and slowly rotating - a real full-body view per character
+  // instead of the old flat SVG icon. Kept fully separate from the main game
+  // renderer/scene (own canvas, own lights, own materials) so it can't
+  // affect, or be affected by, gameplay rendering.
+  var figPreviews = [];
+  var figRafStarted = false;
+  var DEFAULT_FIG_HALF_H = 0.85;
+  function figSize(entry) {
+    var container = entry.container, renderer = entry.renderer, camera = entry.camera;
+    var w = container.clientWidth || 140, h = container.clientHeight || 200;
+    renderer.setSize(w, h, false);
+    var halfH = entry.halfH || DEFAULT_FIG_HALF_H, aspect = w / h;
+    camera.left = -halfH * aspect; camera.right = halfH * aspect;
+    camera.top = halfH; camera.bottom = -halfH;
+    camera.updateProjectionMatrix();
+  }
+  function figRenderLoop() {
+    var home = panels.home;
+    if (home && home.classList.contains('show')) {
+      for (var i = 0; i < figPreviews.length; i++) {
+        var fp = figPreviews[i];
+        if (fp.figure) fp.figure.rotation.y += 0.012;
+        fp.renderer.render(fp.scene, fp.camera);
+      }
+    }
+    requestAnimationFrame(figRenderLoop);
+  }
+  function mountFigure(container, c) {
+    if (!container || typeof THREE === 'undefined' || !VA.Player || !VA.Player.buildFigure) return;
+    var canvasEl = document.createElement('canvas');
+    canvasEl.style.cssText = 'width:100%;height:100%;display:block';
+    container.appendChild(canvasEl);
+    var renderer;
+    try { renderer = new THREE.WebGLRenderer({ canvas: canvasEl, alpha: true, antialias: true }); }
+    catch (e) { return; }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x000000, 0);
+    if (renderer.outputEncoding !== undefined) renderer.outputEncoding = THREE.sRGBEncoding;
+    if (renderer.toneMapping !== undefined) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.32; }
+    var scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xcfeaff, 0xf2d9b8, 1.1));
+    var sun = new THREE.DirectionalLight(0xfff1d6, 1.1);
+    sun.position.set(1.2, 2, 1.6);
+    scene.add(sun);
+    var camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+    camera.position.set(0, 0.78, 3);
+    camera.lookAt(0, 0.78, 0);
+    var figure = VA.Player.buildFigure(c);
+    scene.add(figure);
+    var entry = { container: container, scene: scene, camera: camera, renderer: renderer, figure: figure, halfH: DEFAULT_FIG_HALF_H };
+    figSize(entry);
+    if (window.ResizeObserver) {
+      try { new ResizeObserver(function () { figSize(entry); }).observe(container); } catch (e) { /* ignore */ }
+    }
+    figPreviews.push(entry);
+    if (!figRafStarted) { figRafStarted = true; requestAnimationFrame(figRenderLoop); }
+    upgradeToAra(entry, c);
+  }
+
+  // ---------------------------------------------------------------- optional upgrade: real Ara 3D Gen characters
+  // Swaps the chibi placeholder above for a real, realistic-tactical character
+  // from the free Ara 3D Gen library (ara3dgen.com) - matching the lobby's
+  // realistic-tactical reference art far more closely than a hand-built
+  // primitive rig can. Loaded live, from jsDelivr, by the PLAYER'S OWN
+  // browser at runtime (see the import map in index.html) - this has nothing
+  // to do with any server-side network limits, since none of this fetching
+  // happens anywhere but the person's own machine while they play.
+  //
+  // It needs its own, modern three.js build (Ara's character meshes are built
+  // against three.js >=0.160; the game's main renderer is still r128 and the
+  // two cannot safely share a WebGLRenderer), so a successful upgrade replaces
+  // this card's entire mini renderer/scene/camera with ones made from that
+  // modern build, in place, on the same figPreviews entry.
+  //
+  // Best-effort only: ANY failure (offline, a blocked CDN, a changed Ara API)
+  // is swallowed and leaves the chibi figure exactly as it was - the lobby
+  // never breaks because of this.
+  var araModulePromise = null;
+  function loadAraModule() {
+    if (!araModulePromise) araModulePromise = Promise.all([import('three'), import('ara3d')]);
+    return araModulePromise;
+  }
+  function upgradeToAra(entry, c) {
+    try {
+      loadAraModule().then(function (mods) {
+        var T = mods[0], ara = mods[1];
+        var colors = { outfit: c.outfit, top: c.outfit, jacket: c.accent, bottom: '#1c1c22', shoes: '#1c1c22' };
+        return ara.createCharacter('The Soldier', { detail: 'low', animations: 'none', weapon: 'rifle', colors: colors })
+          .then(function (hero) { return { T: T, hero: hero }; });
+      }).then(function (r) {
+        var T = r.T, hero = r.hero;
+        if (!entry.container || !entry.container.isConnected) return; // card is gone already
+        var newCanvas = document.createElement('canvas');
+        newCanvas.style.cssText = 'width:100%;height:100%;display:block';
+        try { entry.renderer.dispose(); if (entry.renderer.forceContextLoss) entry.renderer.forceContextLoss(); } catch (e) { /* ignore */ }
+        entry.container.innerHTML = '';
+        entry.container.appendChild(newCanvas);
+        var renderer = new T.WebGLRenderer({ canvas: newCanvas, alpha: true, antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setClearColor(0x000000, 0);
+        if (renderer.outputColorSpace !== undefined) renderer.outputColorSpace = T.SRGBColorSpace;
+        renderer.toneMapping = T.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        var scene = new T.Scene();
+        scene.add(new T.HemisphereLight(0xcfeaff, 0xf2d9b8, 1.1));
+        var sun = new T.DirectionalLight(0xfff1d6, 1.4);
+        sun.position.set(1.2, 2, 1.6);
+        scene.add(sun);
+        scene.add(hero.scene);
+        var h = hero.height || 1.75;
+        var camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+        camera.position.set(0, h * 0.52, 3);
+        camera.lookAt(0, h * 0.52, 0);
+        entry.renderer = renderer; entry.scene = scene; entry.camera = camera;
+        entry.figure = hero.scene; entry.halfH = h * 0.58;
+        figSize(entry);
+      }).catch(function (e) {
+        if (window.console) console.warn('Ara character upgrade skipped, keeping the chibi figure', e);
+      });
+    } catch (e) { /* dynamic import not supported here - keep the chibi figure */ }
+  }
+
   function buildHomePickers(parent) {
     var prof = VA.profile || (VA.profile = { mode: 'survival', character: 'rook' });
     el('div', 'va-sec', parent, 'MODE');
@@ -576,7 +702,8 @@
     snapOp = el('div', 'va-snap', parent);
     snapOp.setAttribute('role', 'radiogroup'); snapOp.setAttribute('aria-label', 'Operator');
     (VA.CHARACTERS || []).forEach(function (c) {
-      var card = el('div', 'va-oc', snapOp, '<div class="fig">' + figureSVG(c) + '</div><h4>' + c.name + '</h4><div class="role">' + c.role + '</div>');
+      var card = el('div', 'va-oc', snapOp, '<div class="fig"></div><h4>' + c.name + '</h4><div class="role">' + c.role + '</div>');
+      mountFigure(card.querySelector('.fig'), c);
       card.style.setProperty('--c', c.accent); card.style.setProperty('--cd', shade(c.outfit, -0.2) + '88');
       var sb = el('div', '', card);
       statBar(sb, 'HEALTH', (c.hp || 150) / 210 * 100, '#ff7a7a');

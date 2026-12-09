@@ -184,6 +184,7 @@
   var World = VA.World = VA.World || {};
   World.pops = [];
   var renderer = null, scene = null, camera = null, sky = null, sun = null;
+  var composer = null, bloomPass = null; // optional post-processing; render() falls back cleanly if unavailable
   var orbitAngle = 0;
   var POP_MAX = 120;
   var tierQ = 'high';
@@ -1189,6 +1190,25 @@
     buildAtmosphere();
     buildDecalPool();
 
+    // Optional bloom for the toon style only - purely cosmetic, and guarded so a
+    // missing or incompatible postprocessing script (offline, a blocked CDN, a
+    // script load order problem) just leaves composer/bloomPass null and
+    // render() falls back to the plain renderer.render() call it always used
+    // before this existed.
+    if (!real && THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass) {
+      try {
+        composer = new THREE.EffectComposer(renderer);
+        composer.addPass(new THREE.RenderPass(scene, camera));
+        bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.45, 0.6, 0.82);
+        composer.addPass(bloomPass);
+      } catch (e) {
+        composer = null; bloomPass = null;
+        if (window.console) console.error('bloom setup', e);
+      }
+    } else {
+      composer = null; bloomPass = null;
+    }
+
     appliedQuality = null; appliedShadows = true; appliedMapSize = ms;
     World.applySettings();
     if (VA.bus && VA.bus.on) VA.bus.on('settings', function () {
@@ -1207,6 +1227,7 @@
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    if (composer) { try { composer.setSize(w, h); } catch (e) { /* ignore */ } }
   };
 
   World.render = function (dt) {
@@ -1224,7 +1245,7 @@
       updateAtmosphere(dt);
       sky.position.copy(camera.position);
       if (cloudGroup) cloudGroup.rotation.y += dt * 0.004;
-      renderer.render(scene, camera);
+      if (composer) composer.render(dt); else renderer.render(scene, camera);
     } catch (e) {
       if (window.console) console.error('World.render', e);
     }

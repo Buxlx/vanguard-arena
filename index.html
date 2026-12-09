@@ -1,4 +1,17 @@
 <title>Vanguard Arena</title>
+<!-- Lets a couple of lobby-only scripts load a modern three.js build (and the
+     Ara 3D Gen character library, which needs it) by plain name, side by side
+     with the r128 global THREE the rest of the game already runs on. Nothing
+     here touches r128 or runs unless the lobby code actually requests it. -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+    "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/",
+    "ara3d": "https://cdn.jsdelivr.net/npm/ara3d@0.26.0/dist/index.js"
+  }
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rajdhani:wght@500;700&display=swap">
@@ -26,6 +39,17 @@
 <div id="boot"><span id="boottitle">LOADING ARENA</span><small id="bootmsg">Compiling shaders...</small></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- Optional bloom post-processing for the toon style (world.js uses these if present;
+     it works fine without them, it just skips the bloom pass). Must load in this order:
+     each later file extends or uses a class the one(s) before it define. -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/Pass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/MaskPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script>
   window.VA = {};
   (function () {

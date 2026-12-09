@@ -553,6 +553,89 @@
     VA.scene.add(bodyRoot);
   }
 
+  // Standalone recolourable figure for a lobby operator-preview scene - NOT
+  // the live player body. Mirrors buildBody()'s chibi proportions exactly,
+  // but is fully self-contained (own group, own materials built straight
+  // from hex colours rather than the HM/mat() shared-material shortcuts) so
+  // building or recolouring it can never affect the real player model.
+  // Intentionally duplicated rather than shared: safer than refactoring the
+  // live buildBody() to take parameters, at the cost of needing both updated
+  // if the proportions change again.
+  P.buildFigure = function (ch) {
+    ch = ch || {};
+    var skin = ch.skin || '#e0ac86', hair = ch.hair || '#2b1d14',
+      outfit = ch.outfit || '#3f6e55', accent = ch.accent || '#ffd23f';
+    function fm(hex) { return VA.toon ? VA.toon(hex) : new THREE.MeshLambertMaterial({ color: hex }); }
+    function fpart(parent, geo, hex, x, y, z) {
+      var m = new THREE.Mesh(geo, fm(hex));
+      m.position.set(x, y, z);
+      if (VA.addOutline) { try { VA.addOutline(m, OUTLINE); } catch (e) { /* ignore */ } }
+      parent.add(m);
+      return m;
+    }
+    function fbox(parent, w, h, l, hex, x, y, z) { return fpart(parent, new THREE.BoxGeometry(w, h, l), hex, x, y, z); }
+    function fball(parent, r, hex, x, y, z) { return fpart(parent, new THREE.SphereGeometry(r, 12, 9), hex, x, y, z); }
+
+    var root = new THREE.Group();
+    var hips = new THREE.Group();
+    hips.position.y = 0.6;
+    root.add(hips);
+    fbox(hips, 0.38, 0.18, 0.22, outfit, 0, 0, 0);
+
+    var torso = new THREE.Group();
+    torso.position.y = 0.16;
+    hips.add(torso);
+    fbox(torso, 0.42, 0.4, 0.26, outfit, 0, 0.2, 0);
+    fbox(torso, 0.34, 0.09, 0.28, accent, 0, 0.37, 0);
+    fbox(torso, 0.3, 0.3, 0.16, accent, 0, 0.21, 0.18);
+
+    var neck = new THREE.Group();
+    neck.position.set(0, 0.4, 0);
+    torso.add(neck);
+    var head = new THREE.Group();
+    neck.add(head);
+    fball(head, 0.2, skin, 0, 0.19, 0);
+    fbox(head, 0.4, 0.16, 0.4, hair, 0, 0.33, -0.02);
+
+    function arm(sign) {
+      var shoulder = new THREE.Group();
+      shoulder.position.set(sign * 0.26, 0.38, 0);
+      torso.add(shoulder);
+      fball(shoulder, 0.08, outfit, 0, -0.02, 0);
+      var upper = new THREE.Group();
+      shoulder.add(upper);
+      fbox(upper, 0.11, 0.17, 0.11, outfit, 0, -0.09, 0);
+      var elbow = new THREE.Group();
+      elbow.position.set(0, -0.17, 0);
+      upper.add(elbow);
+      fball(elbow, 0.06, skin, 0, 0, 0);
+      var fore = new THREE.Group();
+      elbow.add(fore);
+      fbox(fore, 0.1, 0.16, 0.1, skin, 0, -0.08, 0);
+    }
+    arm(1); arm(-1);
+
+    function leg(sign) {
+      var thigh = new THREE.Group();
+      thigh.position.set(sign * 0.12, -0.06, 0);
+      hips.add(thigh);
+      fball(thigh, 0.09, outfit, 0, -0.02, 0);
+      fbox(thigh, 0.15, 0.24, 0.17, outfit, 0, -0.12, 0);
+      var shin = new THREE.Group();
+      shin.position.set(0, -0.24, 0);
+      thigh.add(shin);
+      fbox(shin, 0.13, 0.22, 0.13, accent, 0, -0.11, 0);
+      fbox(shin, 0.14, 0.1, 0.19, 0x2a2a35, 0, -0.25, 0.02);
+    }
+    leg(1); leg(-1);
+
+    root.traverse(function (o) {
+      o.frustumCulled = false;
+      if (o.isMesh) o.castShadow = false;
+    });
+    return root;
+  };
+
   function buildWorldGuns() {
     if (worldGuns.length || !bodyParts.handAnchor) return;
     var defs = [
