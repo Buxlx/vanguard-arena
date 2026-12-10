@@ -244,7 +244,8 @@
     '.va-oc .desc{margin-top:3px;font-weight:600;font-size:clamp(12px,2.3vmin,14px);color:#bdb6e3;line-height:1.15}',
     /* v4: one big actual full-body figure on stage, instead of a small figure inside a busy card */
     '.va-stage{position:relative;align-self:stretch;display:flex;align-items:stretch;gap:16px;min-height:min(54vh,420px);margin-bottom:4px}',
-    '.va-stage .stage-fig{position:relative;flex:1 1 56%;display:flex;align-items:flex-end;justify-content:center;min-width:0}',
+    '.va-stage .stage-fig{position:relative;flex:1 1 56%;display:flex;align-items:flex-end;justify-content:center;min-width:0;cursor:grab;touch-action:pan-y}',
+    '.va-stage .stage-fig.dragging{cursor:grabbing}',
     '.va-stage .stage-fig:before{content:"";position:absolute;left:4%;right:4%;bottom:0;top:18%;z-index:-1;opacity:.55;filter:blur(6px);background:radial-gradient(ellipse at 50% 100%,var(--c,var(--sun)) 0%,transparent 70%)}',
     '.va-stage .stage-fig canvas{height:100%;width:100%;display:block;filter:drop-shadow(0 10px 18px rgba(0,0,0,.55))}',
     '.va-stage .stage-info{flex:0 0 min(38%,230px);display:flex;flex-direction:column;justify-content:center;text-align:left;padding:10px 6px}',
@@ -259,6 +260,10 @@
     '.va-op-pill:focus-visible{outline:3px solid #fff}',
     '.va-op-pill h4{margin:0;font-family:var(--disp);font-weight:400;font-size:clamp(13px,2.6vmin,16px);color:var(--c,var(--sun));text-shadow:0 2px 0 var(--navy)}',
     '.va-op-pill .role{font-weight:700;font-size:10px;letter-spacing:.14em;color:#cfc8f5;text-transform:uppercase;margin-top:2px}',
+    '.va-emotes{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:2px 0 12px}',
+    '.va-emote-btn{cursor:pointer;color:#fff;font-family:var(--body);font-weight:700;font-size:12px;letter-spacing:.04em;background:rgba(20,16,43,.82);border:2px solid var(--navy);border-radius:10px;padding:7px 13px;transition:transform .1s,background .1s;outline:none}',
+    '.va-emote-btn:hover,.va-emote-btn:focus-visible{background:rgba(138,92,255,.4);border-color:#fff}',
+    '.va-emote-btn:active{transform:translateY(1px) scale(.97)}',
     '.va-playbar{position:sticky;bottom:0;z-index:2;align-self:stretch;display:flex;gap:12px;flex-wrap:wrap;justify-content:center;align-items:center;padding:10px 0 4px;background:linear-gradient(0deg,rgba(20,16,43,.95) 55%,rgba(20,16,43,0))}',
     '.va-hint{font-weight:500;font-size:12px;color:#a9a2d0;margin-top:3px}',
     '.va-hint.warn{color:var(--sun);font-weight:700}',
@@ -595,9 +600,12 @@
   function figRenderLoop() {
     var home = panels.home;
     if (home && home.classList.contains('show')) {
+      var now = (window.performance && performance.now) ? performance.now() : Date.now();
       for (var i = 0; i < figPreviews.length; i++) {
         var fp = figPreviews[i];
-        if (fp.figure) fp.figure.rotation.y += 0.012;
+        if (fp.figure && fp.autoRotate !== false) fp.figure.rotation.y += 0.012;
+        if (fp.mixer) fp.mixer.update(Math.min(0.1, (now - (fp._lastT || now)) / 1000));
+        fp._lastT = now;
         fp.renderer.render(fp.scene, fp.camera);
       }
     }
@@ -625,7 +633,7 @@
     camera.lookAt(0, 0.78, 0);
     var figure = VA.Player.buildFigure(c);
     scene.add(figure);
-    var entry = { container: container, scene: scene, camera: camera, renderer: renderer, figure: figure, halfH: DEFAULT_FIG_HALF_H, ro: null };
+    var entry = { container: container, scene: scene, camera: camera, renderer: renderer, figure: figure, halfH: DEFAULT_FIG_HALF_H, ro: null, autoRotate: true };
     figSize(entry);
     if (window.ResizeObserver) {
       try { entry.ro = new ResizeObserver(function () { figSize(entry); }); entry.ro.observe(container); } catch (e) { entry.ro = null; }
@@ -665,6 +673,9 @@
   var stageGen = 0; // bumped every time the stage switches operators, so a slow-loading
                     // Ara character for an operator the player has since switched away
                     // from can detect it's stale and quietly skip applying itself
+  // Idle plus a curated, verified set of Ara's built-in Emotes-category clip
+  // ids (checked directly against the installed package, not guessed).
+  var ARA_ANIMATIONS = ['idle', 'wave', 'bow', 'clap', 'cheer', 'thumbs_up', 'dance_groove'];
   function loadAraModule() {
     if (!araModulePromise) araModulePromise = Promise.all([import('three'), import('ara3d')]);
     return araModulePromise;
@@ -674,7 +685,10 @@
       loadAraModule().then(function (mods) {
         var T = mods[0], ara = mods[1];
         var colors = { outfit: c.outfit, top: c.outfit, jacket: c.accent, bottom: '#1c1c22', shoes: '#1c1c22' };
-        return ara.createCharacter('The Soldier', { detail: 'low', animations: 'none', weapon: 'rifle', colors: colors })
+        // 'medium' keeps the full-detail body (eyes, nose, mouth, ears, separate
+        // fingers); 'low' swaps in a simplified low-poly body mesh instead, and
+        // 'high' only spends more on texture resolution we don't need here.
+        return ara.createCharacter('The Soldier', { detail: 'medium', animations: ARA_ANIMATIONS, weapon: 'rifle', colors: colors })
           .then(function (hero) { return { T: T, hero: hero }; });
       }).then(function (r) {
         var T = r.T, hero = r.hero;
@@ -703,14 +717,53 @@
         camera.lookAt(0, h * 0.52, 0);
         entry.renderer = renderer; entry.scene = scene; entry.camera = camera;
         entry.figure = hero.scene; entry.halfH = h * 0.58;
+        // Real animation playback: a shared mixer, an idle loop playing by
+        // default, and a lazily-built action cache the emote buttons draw from.
+        var mixer = new T.AnimationMixer(hero.scene);
+        var actions = {};
+        var idleClip = hero.clip && hero.clip('idle');
+        if (idleClip) { actions.idle = mixer.clipAction(idleClip); actions.idle.play(); }
+        mixer.addEventListener('finished', function (ev) {
+          if (actions.idle && ev.action !== actions.idle) { actions.idle.reset().fadeIn(0.25).play(); entry.active = actions.idle; }
+        });
+        entry.mixer = mixer; entry.actions = actions; entry.active = actions.idle || null; entry.hero = hero; entry.T = T;
         figSize(entry);
       }).catch(function (e) {
         if (window.console) console.warn('Ara character upgrade skipped, keeping the chibi figure', e);
       });
     } catch (e) { /* dynamic import not supported here - keep the chibi figure */ }
   }
+  // Plays a verified Ara emote clip id (see ARA_ANIMATIONS) once on the
+  // currently-shown stage character, crossfading back to idle when it ends.
+  // A harmless no-op until the Ara upgrade for the current operator is ready.
+  function playEmote(id) {
+    var entry = stageRefs && stageRefs.entry;
+    if (!entry || !entry.mixer || !entry.actions || !entry.T) return;
+    var action = entry.actions[id];
+    if (!action) {
+      var clip = entry.hero && entry.hero.clip ? entry.hero.clip(id) : null;
+      if (!clip) return;
+      action = entry.mixer.clipAction(clip);
+      entry.actions[id] = action;
+    }
+    var prev = entry.active;
+    action.reset();
+    action.setLoop(entry.T.LoopOnce, 1);
+    action.clampWhenFinished = true;
+    action.fadeIn(0.15).play();
+    if (prev && prev !== action) prev.fadeOut(0.15);
+    entry.active = action;
+  }
 
   var stageRefs = null;
+  var EMOTES = [
+    { id: 'wave', label: 'Wave' },
+    { id: 'bow', label: 'Bow' },
+    { id: 'clap', label: 'Clap' },
+    { id: 'cheer', label: 'Cheer' },
+    { id: 'thumbs_up', label: 'Thumbs Up' },
+    { id: 'dance_groove', label: 'Dance' }
+  ];
   function buildHomePickers(parent) {
     var prof = VA.profile || (VA.profile = { mode: 'survival', character: 'rook' });
     el('div', 'va-sec', parent, 'MODE');
@@ -738,6 +791,40 @@
     var stagePerk = el('div', 'stage-perk', info, '');
     var stageDesc = el('div', 'stage-desc', info, '');
     stageRefs = { stage: stage, fig: stageFig, name: stageName, role: stageRole, stats: stageStats, perk: stagePerk, desc: stageDesc, entry: null, shown: null };
+
+    // Drag/touch to spin the stage figure by hand. Bound once on the
+    // container (not the canvas, which gets swapped out by upgradeToAra), and
+    // always acts on whichever entry is currently mounted.
+    (function () {
+      var dragging = false, lastX = 0;
+      function down(e) {
+        dragging = true; lastX = e.clientX;
+        stageFig.classList.add('dragging');
+        if (stageRefs.entry) stageRefs.entry.autoRotate = false;
+        try { stageFig.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      }
+      function move(e) {
+        if (!dragging || !stageRefs.entry || !stageRefs.entry.figure) return;
+        var dx = e.clientX - lastX; lastX = e.clientX;
+        stageRefs.entry.figure.rotation.y += dx * 0.012;
+      }
+      function up(e) {
+        dragging = false;
+        stageFig.classList.remove('dragging');
+        try { stageFig.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      }
+      stageFig.addEventListener('pointerdown', down);
+      stageFig.addEventListener('pointermove', move);
+      stageFig.addEventListener('pointerup', up);
+      stageFig.addEventListener('pointercancel', up);
+    })();
+
+    var emoteRow = el('div', 'va-emotes', parent);
+    EMOTES.forEach(function (em) {
+      var btn = el('button', 'va-emote-btn', emoteRow, em.label);
+      btn.type = 'button';
+      btn.addEventListener('click', function () { playEmote(em.id); });
+    });
 
     snapOp = el('div', 'va-snap va-opstrip', parent);
     snapOp.setAttribute('role', 'radiogroup'); snapOp.setAttribute('aria-label', 'Operator');
