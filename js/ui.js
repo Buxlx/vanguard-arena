@@ -242,6 +242,23 @@
     '.va-st i{display:block;height:100%;border-radius:4px}',
     '.va-oc .perk{margin-top:6px;font-family:var(--disp);font-size:clamp(10px,2vmin,12px);color:var(--sun);line-height:1.15}',
     '.va-oc .desc{margin-top:3px;font-weight:600;font-size:clamp(12px,2.3vmin,14px);color:#bdb6e3;line-height:1.15}',
+    /* v4: one big actual full-body figure on stage, instead of a small figure inside a busy card */
+    '.va-stage{position:relative;align-self:stretch;display:flex;align-items:stretch;gap:16px;min-height:min(54vh,420px);margin-bottom:4px}',
+    '.va-stage .stage-fig{position:relative;flex:1 1 56%;display:flex;align-items:flex-end;justify-content:center;min-width:0}',
+    '.va-stage .stage-fig:before{content:"";position:absolute;left:4%;right:4%;bottom:0;top:18%;z-index:-1;opacity:.55;filter:blur(6px);background:radial-gradient(ellipse at 50% 100%,var(--c,var(--sun)) 0%,transparent 70%)}',
+    '.va-stage .stage-fig canvas{height:100%;width:100%;display:block;filter:drop-shadow(0 10px 18px rgba(0,0,0,.55))}',
+    '.va-stage .stage-info{flex:0 0 min(38%,230px);display:flex;flex-direction:column;justify-content:center;text-align:left;padding:10px 6px}',
+    '.va-stage .stage-name{margin:0;font-family:var(--disp);font-weight:400;font-size:clamp(22px,5vmin,34px);color:var(--c,var(--sun));text-shadow:0 3px 0 var(--navy)}',
+    '.va-stage .stage-role{font-weight:700;font-size:clamp(12px,2.4vmin,15px);letter-spacing:.22em;color:var(--teal);margin:2px 0 10px;text-transform:uppercase}',
+    '.va-stage .stage-perk{margin-top:8px;font-family:var(--disp);font-size:clamp(11px,2.2vmin,13px);color:var(--sun)}',
+    '.va-stage .stage-desc{margin-top:4px;font-weight:600;font-size:clamp(12px,2.4vmin,15px);color:#bdb6e3;line-height:1.3}',
+    '@media (max-width:640px){.va-stage{flex-direction:column;min-height:min(60vh,520px)}.va-stage .stage-info{flex:0 0 auto;text-align:center;align-items:center}.va-stage .stage-fig{flex:1 1 auto}}',
+    '.va-opstrip{gap:8px}',
+    '.va-op-pill{position:relative;flex:0 0 auto;min-width:92px;scroll-snap-align:center;text-align:center;cursor:pointer;color:#fff;font-family:var(--body);background:rgba(20,16,43,.82);border:3px solid var(--navy);border-radius:14px;box-shadow:0 0 0 2px rgba(255,255,255,.22),0 4px 0 rgba(0,0,0,.4);padding:8px 12px;transition:transform .12s,box-shadow .12s;outline:none}',
+    '.va-op-pill.sel{transform:translateY(-3px);border-color:#fff;box-shadow:0 0 0 3px var(--c,var(--sun)),0 0 18px var(--c,var(--sun)),0 6px 0 rgba(0,0,0,.4);background:linear-gradient(180deg,rgba(20,16,43,.9),var(--cd,rgba(138,92,255,.4)))}',
+    '.va-op-pill:focus-visible{outline:3px solid #fff}',
+    '.va-op-pill h4{margin:0;font-family:var(--disp);font-weight:400;font-size:clamp(13px,2.6vmin,16px);color:var(--c,var(--sun));text-shadow:0 2px 0 var(--navy)}',
+    '.va-op-pill .role{font-weight:700;font-size:10px;letter-spacing:.14em;color:#cfc8f5;text-transform:uppercase;margin-top:2px}',
     '.va-playbar{position:sticky;bottom:0;z-index:2;align-self:stretch;display:flex;gap:12px;flex-wrap:wrap;justify-content:center;align-items:center;padding:10px 0 4px;background:linear-gradient(0deg,rgba(20,16,43,.95) 55%,rgba(20,16,43,0))}',
     '.va-hint{font-weight:500;font-size:12px;color:#a9a2d0;margin-top:3px}',
     '.va-hint.warn{color:var(--sun);font-weight:700}',
@@ -586,14 +603,14 @@
     }
     requestAnimationFrame(figRenderLoop);
   }
-  function mountFigure(container, c) {
-    if (!container || typeof THREE === 'undefined' || !VA.Player || !VA.Player.buildFigure) return;
+  function mountFigure(container, c, gen) {
+    if (!container || typeof THREE === 'undefined' || !VA.Player || !VA.Player.buildFigure) return null;
     var canvasEl = document.createElement('canvas');
     canvasEl.style.cssText = 'width:100%;height:100%;display:block';
     container.appendChild(canvasEl);
     var renderer;
     try { renderer = new THREE.WebGLRenderer({ canvas: canvasEl, alpha: true, antialias: true }); }
-    catch (e) { return; }
+    catch (e) { return null; }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearColor(0x000000, 0);
     if (renderer.outputEncoding !== undefined) renderer.outputEncoding = THREE.sRGBEncoding;
@@ -608,14 +625,22 @@
     camera.lookAt(0, 0.78, 0);
     var figure = VA.Player.buildFigure(c);
     scene.add(figure);
-    var entry = { container: container, scene: scene, camera: camera, renderer: renderer, figure: figure, halfH: DEFAULT_FIG_HALF_H };
+    var entry = { container: container, scene: scene, camera: camera, renderer: renderer, figure: figure, halfH: DEFAULT_FIG_HALF_H, ro: null };
     figSize(entry);
     if (window.ResizeObserver) {
-      try { new ResizeObserver(function () { figSize(entry); }).observe(container); } catch (e) { /* ignore */ }
+      try { entry.ro = new ResizeObserver(function () { figSize(entry); }); entry.ro.observe(container); } catch (e) { entry.ro = null; }
     }
     figPreviews.push(entry);
     if (!figRafStarted) { figRafStarted = true; requestAnimationFrame(figRenderLoop); }
-    upgradeToAra(entry, c);
+    upgradeToAra(entry, c, gen);
+    return entry;
+  }
+  function disposeFigureEntry(entry) {
+    if (!entry) return;
+    var idx = figPreviews.indexOf(entry);
+    if (idx >= 0) figPreviews.splice(idx, 1);
+    if (entry.ro) { try { entry.ro.disconnect(); } catch (e) { /* ignore */ } }
+    try { entry.renderer.dispose(); if (entry.renderer.forceContextLoss) entry.renderer.forceContextLoss(); } catch (e) { /* ignore */ }
   }
 
   // ---------------------------------------------------------------- optional upgrade: real Ara 3D Gen characters
@@ -637,11 +662,14 @@
   // is swallowed and leaves the chibi figure exactly as it was - the lobby
   // never breaks because of this.
   var araModulePromise = null;
+  var stageGen = 0; // bumped every time the stage switches operators, so a slow-loading
+                    // Ara character for an operator the player has since switched away
+                    // from can detect it's stale and quietly skip applying itself
   function loadAraModule() {
     if (!araModulePromise) araModulePromise = Promise.all([import('three'), import('ara3d')]);
     return araModulePromise;
   }
-  function upgradeToAra(entry, c) {
+  function upgradeToAra(entry, c, gen) {
     try {
       loadAraModule().then(function (mods) {
         var T = mods[0], ara = mods[1];
@@ -651,6 +679,7 @@
       }).then(function (r) {
         var T = r.T, hero = r.hero;
         if (!entry.container || !entry.container.isConnected) return; // card is gone already
+        if (gen !== undefined && gen !== stageGen) return; // player already switched to another operator
         var newCanvas = document.createElement('canvas');
         newCanvas.style.cssText = 'width:100%;height:100%;display:block';
         try { entry.renderer.dispose(); if (entry.renderer.forceContextLoss) entry.renderer.forceContextLoss(); } catch (e) { /* ignore */ }
@@ -681,6 +710,7 @@
     } catch (e) { /* dynamic import not supported here - keep the chibi figure */ }
   }
 
+  var stageRefs = null;
   function buildHomePickers(parent) {
     var prof = VA.profile || (VA.profile = { mode: 'survival', character: 'rook' });
     el('div', 'va-sec', parent, 'MODE');
@@ -699,24 +729,53 @@
       homeMode[k] = card;
     });
     el('div', 'va-sec', parent, 'OPERATOR');
-    snapOp = el('div', 'va-snap', parent);
+    var stage = el('div', 'va-stage', parent);
+    var stageFig = el('div', 'stage-fig', stage);
+    var info = el('div', 'stage-info', stage);
+    var stageName = el('h3', 'stage-name', info, '');
+    var stageRole = el('div', 'stage-role', info, '');
+    var stageStats = el('div', '', info);
+    var stagePerk = el('div', 'stage-perk', info, '');
+    var stageDesc = el('div', 'stage-desc', info, '');
+    stageRefs = { stage: stage, fig: stageFig, name: stageName, role: stageRole, stats: stageStats, perk: stagePerk, desc: stageDesc, entry: null, shown: null };
+
+    snapOp = el('div', 'va-snap va-opstrip', parent);
     snapOp.setAttribute('role', 'radiogroup'); snapOp.setAttribute('aria-label', 'Operator');
     (VA.CHARACTERS || []).forEach(function (c) {
-      var card = el('div', 'va-oc', snapOp, '<div class="fig"></div><h4>' + c.name + '</h4><div class="role">' + c.role + '</div>');
-      mountFigure(card.querySelector('.fig'), c);
-      card.style.setProperty('--c', c.accent); card.style.setProperty('--cd', shade(c.outfit, -0.2) + '88');
-      var sb = el('div', '', card);
-      statBar(sb, 'HEALTH', (c.hp || 150) / 210 * 100, '#ff7a7a');
-      statBar(sb, 'SPEED', ((c.speed || 1) - 0.8) / 0.4 * 100, '#19d3c5');
-      statBar(sb, 'RECOIL', (1.25 - (c.recoil || 1)) / 0.6 * 100, '#ffd23f');
-      el('div', 'perk', card, String(c.perk || '').toUpperCase());
-      el('div', 'desc', card, c.desc || '');
-      card.tabIndex = 0; card.setAttribute('role', 'radio');
+      var pill = el('div', 'va-op-pill', snapOp, '<h4>' + c.name + '</h4><div class="role">' + c.role + '</div>');
+      pill.style.setProperty('--c', c.accent); pill.style.setProperty('--cd', shade(c.outfit, -0.2) + '88');
+      pill.tabIndex = 0; pill.setAttribute('role', 'radio');
       function pick() { prof.character = c.id; saveProf(); refreshHome(); }
-      card.addEventListener('click', pick);
-      card.addEventListener('keydown', function (e) { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); e.stopPropagation(); pick(); } });
-      homeOp[c.id] = card;
+      pill.addEventListener('click', pick);
+      pill.addEventListener('keydown', function (e) { if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); e.stopPropagation(); pick(); } });
+      homeOp[c.id] = pill;
     });
+    showOperator(prof.character);
+  }
+  // One big "actual figure" stage for the selected operator, instead of a
+  // small figure crammed into each of several info-cards: switching the
+  // slim operator strip above tears down the previous figure and mounts a
+  // fresh, full-size one here, with its stats/perk/description alongside it.
+  function showOperator(id) {
+    if (!stageRefs || stageRefs.shown === id) return;
+    var list = VA.CHARACTERS || [], c = null;
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) c = list[i]; }
+    if (!c) c = list[0];
+    if (!c) return;
+    stageGen++;
+    stageRefs.shown = c.id;
+    disposeFigureEntry(stageRefs.entry);
+    stageRefs.fig.innerHTML = '';
+    stageRefs.stage.style.setProperty('--c', c.accent);
+    stageRefs.entry = mountFigure(stageRefs.fig, c, stageGen);
+    stageRefs.name.textContent = c.name;
+    stageRefs.role.textContent = c.role;
+    stageRefs.stats.innerHTML = '';
+    statBar(stageRefs.stats, 'HEALTH', (c.hp || 150) / 210 * 100, '#ff7a7a');
+    statBar(stageRefs.stats, 'SPEED', ((c.speed || 1) - 0.8) / 0.4 * 100, '#19d3c5');
+    statBar(stageRefs.stats, 'RECOIL', (1.25 - (c.recoil || 1)) / 0.6 * 100, '#ffd23f');
+    stageRefs.perk.textContent = String(c.perk || '').toUpperCase();
+    stageRefs.desc.textContent = c.desc || '';
   }
   function saveProf() { try { if (VA.saveProfile) VA.saveProfile(); } catch (e) { console.error(e); } }
   function centerIn(box, node) {
@@ -728,6 +787,7 @@
     var p = VA.profile || {};
     for (var k in homeMode) { homeMode[k].classList.toggle('sel', p.mode === k); homeMode[k].setAttribute('aria-checked', p.mode === k ? 'true' : 'false'); }
     for (var c in homeOp) { homeOp[c].classList.toggle('sel', p.character === c); homeOp[c].setAttribute('aria-checked', p.character === c ? 'true' : 'false'); }
+    showOperator(p.character);
     if (center) { centerIn(snapMode, homeMode[p.mode]); centerIn(snapOp, homeOp[p.character]); }
   }
 
