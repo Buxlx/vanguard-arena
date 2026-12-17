@@ -18,6 +18,7 @@
   var stickR = 56, prevLocked = false, stamp = 0, settingsFrom = 'home';
   var panels = {}, setCtl = [], toasts = [], chips = {}, chipTimer = 0, chipLast = 0;
   var rafOn = false;
+  var comboN = 0, comboLeft = 0, COMBO_WINDOW = 3.5;
 
   var CSS = [
     '#ui{--navy:#14102b;--coral:#ff5d5d;--teal:#19d3c5;--sun:#ffd23f;--violet:#8a5cff;',
@@ -30,9 +31,11 @@
     '#ui .va-disp{font-family:var(--disp);letter-spacing:.04em;text-shadow:0 3px 0 var(--navy),0 0 12px rgba(20,16,43,.8)}',
     /* top */
     '.va-top{position:absolute;left:0;right:0;top:calc(var(--st) + 8px);display:flex;justify-content:space-between;align-items:flex-start;padding:0 calc(var(--sr) + 14px) 0 calc(var(--sl) + 14px)}',
-    '.va-wave{position:absolute;left:50%;top:0;transform:translateX(-50%);text-align:center;white-space:nowrap;display:flex;flex-direction:column;align-items:center;gap:4px}',
-    '.va-wave .w{font-size:clamp(15px,3.4vmin,26px);color:var(--sun);background:rgba(20,16,43,.82);border:3px solid var(--navy);border-radius:999px;box-shadow:0 0 0 2px rgba(255,255,255,.85),0 4px 0 rgba(0,0,0,.35);padding:2px 22px}',
-    '.va-wave .l{font-weight:700;font-size:clamp(11px,2.2vmin,16px);color:var(--teal);letter-spacing:.06em;background:rgba(20,16,43,.78);border:2px solid var(--navy);border-radius:999px;box-shadow:0 0 0 2px rgba(255,255,255,.6);padding:1px 14px;text-shadow:none}',
+    '.va-wave{position:absolute;left:50%;top:0;transform:translateX(-50%);text-align:center;white-space:nowrap;display:flex;flex-direction:column;align-items:center;gap:5px}',
+    '.va-wave .t{font-size:clamp(13px,2.8vmin,22px);color:#fff;background:linear-gradient(180deg,#2f55e0,#1b2f9a);border:3px solid #0d1a5c;border-radius:14px;box-shadow:0 0 0 2px rgba(120,220,255,.75),0 4px 0 rgba(0,0,0,.35);padding:2px 26px;letter-spacing:.06em}',
+    '.va-wave .t em{font-style:normal;color:#35e0ff}',
+    '.va-wave .w{font-size:clamp(15px,3.4vmin,26px);color:#35e0ff;background:linear-gradient(180deg,#2f55e0,#1b2f9a);border:3px solid #0d1a5c;border-radius:14px;box-shadow:0 0 0 2px rgba(120,220,255,.75),0 4px 0 rgba(0,0,0,.35);padding:2px 26px}',
+    '.va-wave .l{font-weight:700;font-size:clamp(11px,2.2vmin,16px);color:#fff;letter-spacing:.06em;background:linear-gradient(180deg,#2a49c8,#182a8a);border:2px solid #0d1a5c;border-radius:999px;box-shadow:0 0 0 2px rgba(120,220,255,.55);padding:1px 16px;text-shadow:none}',
     '.va-score{margin-left:auto;text-align:right}',
     '.va-score .k{font-weight:700;font-size:clamp(11px,2.2vmin,15px);letter-spacing:.2em;color:#c9c2ee;text-shadow:0 2px 0 var(--navy)}',
     '.va-score .v{font-size:clamp(22px,5.4vmin,42px);color:#fff}',
@@ -41,7 +44,7 @@
     '.va-health .k b{font-weight:700;font-family:var(--body);font-size:1.35em;color:#fff;letter-spacing:.02em}',
     '.va-health .k{font-family:var(--disp);font-size:clamp(11px,2.4vmin,16px);color:var(--teal);display:flex;justify-content:space-between;margin-bottom:3px;text-shadow:0 2px 0 var(--navy)}',
     '.va-bar{height:clamp(14px,3vmin,22px);background:rgba(20,16,43,.82);border:3px solid var(--navy);border-radius:12px;overflow:hidden;box-shadow:0 0 0 2px rgba(255,255,255,.85),0 4px 0 rgba(0,0,0,.35);position:relative}',
-    '.va-bar i{display:block;height:100%;width:100%;background:linear-gradient(180deg,#5cf5e8,var(--teal));transition:width .15s,background .2s;border-radius:8px}',
+    '.va-bar i{display:block;height:100%;width:100%;background:linear-gradient(180deg,#8dff9a,#2fd45a);transition:width .15s,background .2s;border-radius:8px}',
     '.va-bar.mid i{background:linear-gradient(180deg,#ffe380,var(--sun))}',
     '.va-bar.low i{background:linear-gradient(180deg,#ff8f8f,var(--coral))}',
     '.va-bar.low{animation:vaPulse .55s infinite alternate}',
@@ -49,8 +52,7 @@
     '@keyframes vaFlash{to{filter:brightness(1.4)}}',
     '@keyframes vaPulse{to{box-shadow:0 0 0 2px var(--coral),0 0 18px var(--coral)}}',
     /* ammo */
-    '.va-ammo{position:absolute;right:calc(var(--sr) + 14px);bottom:calc(var(--sb) + 14px);text-align:right}',
-    'body.va-touch .va-ammo{bottom:auto;top:calc(var(--st) + 92px);right:calc(var(--sr) + 14px);text-align:right}',
+    '.va-ammo{position:absolute;right:calc(var(--sr) + 14px);top:calc(var(--st) + 92px);text-align:right}',
     '.va-ammo .wn{font-family:var(--disp);font-size:clamp(11px,2.4vmin,16px);color:var(--violet);text-shadow:0 2px 0 var(--navy);-webkit-text-stroke:0}',
     '.va-ammo .wn{color:#b79bff}',
     '.va-ammo .n{font-family:var(--disp);font-size:clamp(28px,7vmin,54px);line-height:1;color:var(--sun)}',
@@ -165,7 +167,12 @@
     '.va-stick.on{display:block}',
     '.va-stick i{position:absolute;left:50%;top:50%;width:calc(62px * var(--ts));height:calc(62px * var(--ts));margin:calc(-31px * var(--ts)) 0 0 calc(-31px * var(--ts));border-radius:50%;background:radial-gradient(circle at 35% 30%,#8ffcf3,var(--teal));border:3px solid var(--navy);box-shadow:0 4px 0 rgba(0,0,0,.35)}',
     '.va-hintL{position:absolute;left:calc(var(--sl) + 18px);bottom:calc(var(--sb) + 80px);font-family:var(--disp);font-size:11px;letter-spacing:.1em;color:rgba(255,255,255,.28);pointer-events:none}',
-    '.va-tb{position:absolute;pointer-events:auto;border-radius:50%;border:4px solid var(--navy);color:var(--navy);font-family:var(--disp);display:flex;align-items:center;justify-content:center;text-align:center;line-height:1;box-shadow:0 0 0 3px rgba(255,255,255,.9),0 6px 0 rgba(0,0,0,.4);opacity:var(--to);transition:transform .06s,opacity .06s}',
+    '.va-tb{position:absolute;pointer-events:auto;border-radius:50%;border:4px solid var(--navy);color:var(--navy);font-family:var(--disp);display:flex;align-items:center;justify-content:center;text-align:center;line-height:1;box-shadow:0 0 0 3px rgba(255,255,255,.9),0 6px 0 rgba(0,0,0,.4);opacity:var(--to);transition:transform .06s,opacity .06s;padding:0;cursor:pointer}',
+    /* desktop: same round-button cluster as touch, no weapon bar / grenade chips */
+    '.va-desk{position:absolute;inset:0;pointer-events:none;display:none}',
+    'body:not(.va-touch) #ui.playing .va-desk{display:block}',
+    'body:not(.va-touch) .va-wbar{display:none}',
+    'body:not(.va-touch) .va-gr{display:none}',
     '.va-tb.press{transform:scale(.9);opacity:1;filter:brightness(1.15)}',
     '.va-fire{width:var(--fs);height:var(--fs);right:calc(var(--sr) + 18px);bottom:calc(var(--sb) + 22px);font-size:calc(var(--fs) * .21);background:radial-gradient(circle at 35% 30%,#ffb0b0,var(--coral))}',
     '.va-jump{width:var(--bs);height:var(--bs);right:calc(var(--cx) + var(--fs) / 2 + 8px);bottom:calc(var(--cy) - var(--fs) * .18 - var(--bs) / 2);font-size:calc(var(--bs) * .2);background:radial-gradient(circle at 35% 30%,#fff0a8,var(--sun))}',
@@ -272,7 +279,14 @@
     '@media (orientation:portrait){#ui{--fs:calc(clamp(84px,24vw,120px) * var(--ts));--bs:calc(clamp(56px,16vw,80px) * var(--ts));--bs2:calc(clamp(48px,14vw,66px) * var(--ts))}',
     '.va-health{width:min(46vw,260px)}}',
     '@media (max-height:420px){.va-card{gap:6px}.va-title{font-size:clamp(28px,12vh,60px)}.va-ctrl{padding:6px 10px}}',
-    '@media (prefers-reduced-motion:reduce){.va-pop.go,.va-hit.go,.va-banner.go,.va-oc.sel .fig svg{animation-duration:.01s}}'
+    '.va-combo{position:absolute;left:calc(var(--sl) + 14px);top:calc(var(--st) + 108px);width:min(30vw,150px);font-family:var(--disp);font-size:clamp(12px,2.6vmin,17px);color:var(--sun);text-shadow:0 2px 0 var(--navy);opacity:0;transition:opacity .2s;pointer-events:none}',
+    '.va-combo.on{opacity:1}.va-combo.hot{color:var(--coral)}',
+    '.va-combo .cb{height:8px;margin-top:3px;border-radius:6px;border:2px solid var(--navy);background:rgba(20,16,43,.82);overflow:hidden;box-shadow:0 0 0 2px rgba(255,255,255,.55)}',
+    '.va-combo .cb i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--teal),var(--sun),var(--coral));transform-origin:left}',
+    '.va-callout{position:absolute;left:50%;top:23%;transform:translateX(-50%);font-family:var(--disp);font-size:clamp(22px,6vmin,44px);color:var(--sun);text-shadow:0 4px 0 var(--navy),0 0 20px rgba(255,210,63,.6);opacity:0;pointer-events:none;white-space:nowrap}',
+    '.va-callout.go{animation:vaCall .8s ease-out forwards}',
+    '@keyframes vaCall{0%{opacity:0;transform:translateX(-50%) scale(.5) rotate(-4deg)}15%{opacity:1;transform:translateX(-50%) scale(1.2) rotate(-3deg)}30%{transform:translateX(-50%) scale(1) rotate(-2deg)}75%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-20px) scale(1) rotate(-2deg)}}',
+    '@media (prefers-reduced-motion:reduce){.va-pop.go,.va-hit.go,.va-banner.go,.va-callout.go,.va-oc.sel .fig svg{animation-duration:.01s}}'
   ].join('\n');
 
   function el(tag, cls, parent, html) {
@@ -359,6 +373,7 @@
 
     var top = el('div', 'va-top', hud);
     var wave = el('div', 'va-wave', top);
+    el('div', 't va-disp', wave, 'VANGUARD <em>ARENA</em>');
     els.wave = el('div', 'w va-disp', wave, 'WAVE 1');
     els.left = el('div', 'l', wave, '');
     var sc = el('div', 'va-score', top);
@@ -382,11 +397,10 @@
     var pb = el('button', 'va-pause', hud, '<b></b><b></b>');
     pb.type = 'button'; pb.setAttribute('aria-label', 'Pause');
     bindPress(pb, function () { UI.pause(); });
-    if (isTouch) {
-      var vb = el('button', 'va-viewchip', hud, 'VIEW');
-      vb.type = 'button'; vb.setAttribute('aria-label', 'Switch camera view');
-      bindPress(vb, function () { if (VA.state.playing && !VA.state.paused) VA.input.viewToggle = true; });
-    }
+    // VIEW chip is shown on every device (reference HUD has it under pause).
+    var vb = el('button', 'va-viewchip', hud, 'VIEW');
+    vb.type = 'button'; vb.setAttribute('aria-label', 'Switch camera view');
+    bindPress(vb, function () { if (VA.state.playing && !VA.state.paused) VA.input.viewToggle = true; });
 
     var am = els.ammoBox = el('div', 'va-ammo', hud);
     els.weapon = el('div', 'wn', am, 'ASSAULT RIFLE');
@@ -416,6 +430,10 @@
     els.scope = el('div', 'va-scope', hud, '<i></i>');
     els.banner = el('div', 'va-banner', hud, '<div class="a"></div><div class="b"></div>');
     els.banner.addEventListener('animationend', function () { els.banner.classList.remove('go'); });
+    els.combo = el('div', 'va-combo', hud, '<span class="cl">CHAIN x2</span><div class="cb"><i></i></div>');
+    els.comboN = els.combo.firstChild;
+    els.comboBar = els.combo.querySelector('i');
+    els.callout = el('div', 'va-callout', hud, '');
 
     var cross = el('div', 'va-cross', hud);
     el('b', 'a', cross); el('b', 'b', cross); el('b', 'c', cross); el('b', 'd', cross); el('b', 'dot', cross);
@@ -428,8 +446,9 @@
       popPool.push(pe);
     }
 
-    // Touch layer
-    if (isTouch) buildTouch(hud);
+    // Touch layer (touch devices) or the same round buttons driven by mouse (desktop)
+    if (isTouch) buildTouch(hud); else buildDeskButtons(hud);
+    setGrenades();
 
     // Home
     var menu = els.menu = panels.home = el('div', 'va-panel show va-lobby', root);
@@ -465,7 +484,7 @@
         '<li><kbd>1</kbd>-<kbd>5</kbd> Select weapon</li><li><kbd>Q</kbd> <kbd>WHEEL</kbd> Next weapon</li>' +
         '<li><kbd>V</kbd> Switch camera view</li><li><kbd>ESC</kbd> Pause</li>');
     }
-    els.menuNote = el('div', 'va-note', mc, isTouch ? '' : 'Click PLAY to capture the mouse. Esc pauses.');
+    els.menuNote = el('div', 'va-note', mc, isTouch ? '' : 'Click PLAY to capture the mouse. Esc pauses. Press F to pet the drone.');
 
     // Pause
     var pz = panels.pause = el('div', 'va-panel', root);
@@ -587,7 +606,7 @@
   // affect, or be affected by, gameplay rendering.
   var figPreviews = [];
   var figRafStarted = false;
-  var DEFAULT_FIG_HALF_H = 0.85;
+  var DEFAULT_FIG_HALF_H = 0.97;
   function figSize(entry) {
     var container = entry.container, renderer = entry.renderer, camera = entry.camera;
     var w = container.clientWidth || 140, h = container.clientHeight || 200;
@@ -619,18 +638,18 @@
     var renderer;
     try { renderer = new THREE.WebGLRenderer({ canvas: canvasEl, alpha: true, antialias: true }); }
     catch (e) { return null; }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     renderer.setClearColor(0x000000, 0);
     if (renderer.outputEncoding !== undefined) renderer.outputEncoding = THREE.sRGBEncoding;
-    if (renderer.toneMapping !== undefined) { renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.32; }
+    if (renderer.toneMapping !== undefined) { renderer.toneMapping = THREE.NoToneMapping; renderer.toneMappingExposure = 1.0; }
     var scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xcfeaff, 0xf2d9b8, 1.1));
     var sun = new THREE.DirectionalLight(0xfff1d6, 1.1);
     sun.position.set(1.2, 2, 1.6);
     scene.add(sun);
     var camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
-    camera.position.set(0, 0.78, 3);
-    camera.lookAt(0, 0.78, 0);
+    camera.position.set(0, 0.9, 3);
+    camera.lookAt(0, 0.9, 0);
     var figure = VA.Player.buildFigure(c);
     scene.add(figure);
     var entry = { container: container, scene: scene, camera: camera, renderer: renderer, figure: figure, halfH: DEFAULT_FIG_HALF_H, ro: null, autoRotate: true };
@@ -675,10 +694,60 @@
                     // from can detect it's stale and quietly skip applying itself
   // Idle plus a curated, verified set of Ara's built-in Emotes-category clip
   // ids (checked directly against the installed package, not guessed).
-  var ARA_ANIMATIONS = ['idle', 'wave', 'bow', 'clap', 'cheer', 'thumbs_up', 'dance_groove'];
+  // Also carries the in-game rifle clips so the live player body can reuse this
+  // operator's already-generated GLB (see VA.araCharacterGLB below).
+  var ARA_ANIMATIONS = ['idle', 'wave', 'bow', 'clap', 'cheer', 'thumbs_up', 'dance_groove']
+    .concat((VA.Player && VA.Player.ARA_GAME_ANIMS) || []);
   function loadAraModule() {
     if (!araModulePromise) araModulePromise = Promise.all([import('three'), import('ara3d')]);
     return araModulePromise;
+  }
+  // Gives the realistic Ara human the same comic finish as the in-game hero:
+  // banded toon shading through a 4-step gradient map, plus an inverted-hull
+  // ink outline on every skinned mesh. Best-effort: on any error the Ara
+  // character simply keeps its original realistic materials.
+  function spiderStyleAra(hero, T, c) {
+    try {
+      var grad = new T.DataTexture(new Uint8Array([70, 140, 215, 255]), 4, 1, T.RedFormat);
+      grad.minFilter = T.NearestFilter; grad.magFilter = T.NearestFilter; grad.generateMipmaps = false;
+      grad.needsUpdate = true;
+      // Bold ink line, about 3 px wide at lobby size (0.026 m on a 1.75 m figure).
+      // The offset is divided by the mesh's world scale so each part gets the same line width.
+      var outlineMat = new T.MeshBasicMaterial({ color: 0x0b0820, side: T.BackSide });
+      outlineMat.onBeforeCompile = function (sh) {
+        sh.uniforms.uThick = { value: 0.026 };
+        sh.vertexShader = 'uniform float uThick;\n' + sh.vertexShader.replace('#include <skinning_vertex>', [
+          '#include <skinning_vertex>',
+          '  vec3 vaSc = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));',
+          '  transformed += normalize(objectNormal) * uThick / max(max(vaSc.x, vaSc.y), max(vaSc.z, 0.0001));'
+        ].join('\n'));
+      };
+      var cache = [], meshes = [];
+      hero.scene.traverse(function (o) { if (o.isMesh || o.isSkinnedMesh) meshes.push(o); });
+      meshes.forEach(function (o) {
+        var src = o.material;
+        if (!src || !src.color) return;
+        var tm = null;
+        for (var i = 0; i < cache.length; i++) { if (cache[i].src === src) { tm = cache[i].mat; break; } }
+        if (!tm) {
+          var clothMap = (VA.Player && VA.Player.araClothTexture) ? VA.Player.araClothTexture(src.map, src.name, c, T) : null;
+          tm = new T.MeshToonMaterial({ color: src.map ? 0xffffff : src.color.clone(), map: clothMap || src.map || null, gradientMap: grad });
+          cache.push({ src: src, mat: tm });
+        }
+        o.material = tm;
+        if (o.isSkinnedMesh && o.skeleton) {
+          var out = new T.SkinnedMesh(o.geometry, outlineMat);
+          out.bind(o.skeleton, o.bindMatrix);
+          out.frustumCulled = false;
+          o.add(out);
+        } else if (!o.isSkinnedMesh) {
+          // Rigid parts (rifle, gear) get the same ink line as plain meshes.
+          var outR = new T.Mesh(o.geometry, outlineMat);
+          outR.frustumCulled = false;
+          o.add(outR);
+        }
+      });
+    } catch (e) { if (window.console) console.warn('Ara comic style skipped', e); }
   }
   function upgradeToAra(entry, c, gen) {
     try {
@@ -694,22 +763,26 @@
         var T = r.T, hero = r.hero;
         if (!entry.container || !entry.container.isConnected) return; // card is gone already
         if (gen !== undefined && gen !== stageGen) return; // player already switched to another operator
+        // Share this operator's Ara GLB with the game so the live player body is the same character.
+        try { VA.araCharacterGLB = { id: c.id, glb: hero.glb }; } catch (e) { /* ignore */ }
         var newCanvas = document.createElement('canvas');
         newCanvas.style.cssText = 'width:100%;height:100%;display:block';
         try { entry.renderer.dispose(); if (entry.renderer.forceContextLoss) entry.renderer.forceContextLoss(); } catch (e) { /* ignore */ }
         entry.container.innerHTML = '';
         entry.container.appendChild(newCanvas);
-        var renderer = new T.WebGLRenderer({ canvas: newCanvas, alpha: true, antialias: true });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        var     renderer = new T.WebGLRenderer({ canvas: newCanvas, alpha: true, antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
         renderer.setClearColor(0x000000, 0);
         if (renderer.outputColorSpace !== undefined) renderer.outputColorSpace = T.SRGBColorSpace;
-        renderer.toneMapping = T.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.15;
+                renderer.toneMapping = T.NoToneMapping;
+        renderer.toneMappingExposure = 1.0;
+
         var scene = new T.Scene();
-        scene.add(new T.HemisphereLight(0xcfeaff, 0xf2d9b8, 1.1));
-        var sun = new T.DirectionalLight(0xfff1d6, 1.4);
+        scene.add(new T.HemisphereLight(0xcfeaff, 0xf2d9b8, 0.75));
+        var sun = new T.DirectionalLight(0xfff1d6, 1.0);
         sun.position.set(1.2, 2, 1.6);
         scene.add(sun);
+        spiderStyleAra(hero, T, c);
         scene.add(hero.scene);
         var h = hero.height || 1.75;
         var camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
@@ -1100,6 +1173,43 @@
     return b;
   }
 
+  // Desktop round-button cluster: mirrors the touch layout (SWITCH / AIM /
+  // RELOAD above, GREN / JUMP / FIRE below) and drives the same VA.input flags.
+  function deskButton(parent, cls, label, onDown, onUp) {
+    var b = el('button', 'va-tb ' + cls, parent, label);
+    b.type = 'button';
+    function down(e) {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      b.classList.add('press');
+      if (onDown) onDown();
+    }
+    function up(e) {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      b.classList.remove('press');
+      if (onUp) onUp();
+    }
+    b.addEventListener('mousedown', down);
+    b.addEventListener('mouseup', up);
+    b.addEventListener('mouseleave', function () { if (b.classList.contains('press')) up(); });
+    b.addEventListener('touchstart', down, { passive: false });
+    b.addEventListener('touchend', up, { passive: false });
+    b.addEventListener('touchcancel', up, { passive: false });
+    return b;
+  }
+
+  function buildDeskButtons(hud) {
+    var layer = el('div', 'va-desk', hud);
+    deskButton(layer, 'va-fire', 'FIRE', function () { VA.input.fire = true; }, function () { VA.input.fire = false; });
+    deskButton(layer, 'va-aim', 'AIM', function () { VA.input.aim = true; }, function () { VA.input.aim = false; });
+    deskButton(layer, 'va-jump', 'JUMP', function () { VA.input.jump = true; });
+    deskButton(layer, 'va-reloadb', 'RELOAD', function () { VA.input.reload = true; });
+    deskButton(layer, 'va-sw', 'SWITCH', function () { VA.input.switchWeapon = true; });
+    var gb = deskButton(layer, 'va-gren', 'GREN<em>0</em>', function () { VA.input.grenade = true; });
+    gb.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); VA.input.grenadeSwitch = true; });
+    els.grenBtn = gb;
+    els.grenCount = gb.querySelector('em');
+  }
+
   function buildTouch(hud) {
     var layer = el('div', 'va-touch-layer', hud);
     var zl = el('div', 'va-zone l', layer);
@@ -1261,6 +1371,12 @@
     else if (c === 'KeyG') VA.input.grenade = true;
     else if (c === 'KeyT') VA.input.grenadeSwitch = true;
     else if (c === 'KeyV') VA.input.viewToggle = true;
+    else if (c === 'KeyF') {
+      if (VA.Player && VA.Player.petDrone) {
+        var pn = VA.Player.petDrone();
+        if (pn) toast('PET DRONE: GOOD BOY #' + pn, '#ffd23f');
+      }
+    }
     else if (c.length === 6 && c.indexOf('Digit') === 0 && c.charAt(5) >= '1' && c.charAt(5) <= '5') VA.input.weaponSlot = parseInt(c.charAt(5), 10) - 1;
   }
   function onKeyUp(e) {
@@ -1417,6 +1533,34 @@
     h.classList.add('go');
   }
 
+  var CALLOUT_TXT = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'RAMPAGE', 'UNSTOPPABLE'];
+  function resetCombo() {
+    comboN = 0; comboLeft = 0;
+    if (VA.Player && VA.Player.setOvercharge) VA.Player.setOvercharge(0);
+    if (els.combo) { els.combo.classList.remove('on', 'hot'); }
+  }
+  function bumpCombo(pts) {
+    comboN++;
+    comboLeft = COMBO_WINDOW;
+    if (!els.combo) return;
+    els.combo.classList.add('on');
+    els.combo.classList.toggle('hot', comboN >= 4);
+    if (VA.Player && VA.Player.setOvercharge) VA.Player.setOvercharge(comboN);
+    els.comboN.textContent = 'CHAIN x' + comboN + '  OC ' + Math.min(comboN, 4) + '/4';
+    els.comboBar.style.transform = 'scaleX(1)';
+    if (comboN >= 2) {
+      var txt = comboN < CALLOUT_TXT.length ? CALLOUT_TXT[comboN] : 'GODLIKE x' + comboN;
+      var co = els.callout;
+      co.textContent = txt;
+      co.classList.remove('go');
+      void co.offsetWidth;
+      co.classList.add('go');
+      var bonus = Math.floor((pts || 0) * 0.2 * (comboN - 1));
+      if (bonus > 0 && VA.addScore) VA.addScore(bonus);
+    }
+    startLoop();
+  }
+
   function bindBus() {
     var bus = VA.bus;
     bus.on('health', function (cur, max) {
@@ -1430,6 +1574,7 @@
     bus.on('shield', function (cur, max) { setShield(cur, max); });
     bus.on('status', function (name, secs) { setChip(name, secs); });
     bus.on('pickup', function (kind, label, color) { toast(String(label || kind || '').toUpperCase(), hexCss(color)); });
+    bus.on('toast', function (label, color) { toast(String(label || '').toUpperCase(), hexCss(color)); });
     bus.on('view', function (mode) {
       if (!VA.state.playing) return;
       toast(mode === 'third' ? 'THIRD PERSON' : 'FIRST PERSON', '#8fd3ff');
@@ -1444,7 +1589,9 @@
     bus.on('left', function (n) { els.left.textContent = n + (n === 1 ? ' ENEMY LEFT' : ' ENEMIES LEFT'); });
     bus.on('score', function (s) { els.score.textContent = pad(s); });
     bus.on('hit', function (kill) { flashHit(kill); });
-    bus.on('killed', function (x, y, z, pts) { if (pts > 0) showPop(x, y, z, pts); });
+    bus.on('killed', function (x, y, z, pts) {
+      if (pts > 0) { showPop(x, y, z, pts); bumpCombo(pts); }
+    });
     bus.on('damaged', function (dx, dz) {
       dmgDirX = dx; dmgDirZ = dz; dmgTimer = 1.4;
       vignetteAlpha = Math.max(vignetteAlpha, 0.8);
@@ -1460,6 +1607,9 @@
       clearHudFx();
       els.wave.textContent = 'WAVE 1';
       els.left.textContent = '';
+      resetCombo();
+      var chAcc = (VA.character && VA.character() && VA.character().accent) || '#ffd23f';
+      toast('PET DRONE ONLINE', hexCss(chAcc));
       startLoop();
     });
     bus.on('gameover', function (score, wave) {
@@ -1470,6 +1620,7 @@
       els.arrow.classList.remove('on');
       setChip('regen', 0); setChip('boost', 0);
       setScope(false);
+      resetCombo();
       if (document.exitPointerLock && document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) { /* ignore */ } }
       var prev = parseInt(lsGet('va_best') || '0', 10) || 0;
       var isNew = score > prev;
@@ -1508,6 +1659,11 @@
       updateArrow();
       if (dmgTimer <= 0) els.arrow.classList.remove('on');
       busy = true;
+    }
+    if (comboN > 0) {
+      comboLeft -= dt;
+      if (comboLeft <= 0) resetCombo();
+      else { els.comboBar.style.transform = 'scaleX(' + Math.max(0, Math.min(1, comboLeft / COMBO_WINDOW)).toFixed(3) + ')'; busy = true; }
     }
     if (busy) requestAnimationFrame(loop); else rafOn = false;
   }

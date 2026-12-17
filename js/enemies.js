@@ -77,6 +77,7 @@
   var proj = [];               // projectile pool
   var spawnPt = { x: 0, z: 0 };
   var spawnGap = SPAWN_GAP, wavePause = WAVE_PAUSE, maxAlive = MAX_ALIVE;
+  var wardenBudget = 0, wardenSpawned = 0; // elite enemies with a regenerating shield
   var scoreMult = 1, curMode = 'survival';
   var lobs = [];               // artillery shells / bombs with telegraphs
   var zones = [];              // fire zones
@@ -704,6 +705,20 @@
 
   function damageEnemy(e, amount, hitPoint) {
     if (e.dead || !(amount > 0)) return;
+    if (e.shield > 0) {
+      var absorbed = Math.min(e.shield, amount);
+      e.shield -= absorbed; amount -= absorbed;
+      e.shieldT = 0;
+      e.flashT = 0.1; e.barT = 2;
+      flashOn(e, true);
+      if (hitPoint) sparks(hitPoint.x, hitPoint.y, hitPoint.z, 0xffd23f);
+      if (e.shield <= 0) {
+        e.stun = Math.max(e.stun || 0, 0.8); // shield break staggers the warden
+        burst(e.pos.x, e.pos.y + e.height * 0.6, e.pos.z, 0xffd23f, 18);
+        emit('toast', 'SHIELD BROKEN', 0xffd23f);
+      }
+      if (!(amount > 0)) { emit('hit', false); return; }
+    }
     e.hp -= amount;
     e.flashT = 0.1;
     e.barT = 2;
@@ -751,9 +766,31 @@
     if (curMode === 'bossrush' && BOSS[kind] && o.hp === undefined) {
       o.hp = DEFS[kind].hp * (1 + 0.15 * (waveNo - 1)) * dif().hp;
     }
-    var e = newEnemy(kind, o);
+    var     e = newEnemy(kind, o);
     BUILD[kind](e);
     applyChibiSquash(e);
+    // Warden: a rare gold elite from wave 4 on. It has a shield that absorbs
+    // damage, regenerates after 3 s without hits, and stuns the enemy when broken.
+    if (!o.gen && wardenBudget > 0 && !BOSS[kind] && kind !== 'oven' && kind !== 'jelly' && Math.random() < 0.35) {
+      wardenBudget--; wardenSpawned++;
+      e.warden = true;
+      e.hp = e.maxHp = e.hp * 2.2;
+      e.maxShield = e.shield = e.maxHp * 0.45;
+      e.shieldT = 0;
+      e.points = Math.round(e.points * 2.5);
+      for (var wi = 0; wi < e.mats.length; wi++) {
+        var wm = e.mats[wi];
+        if (wm.emissive) { wm.emissive.setHex(0xffb020); wm.emissiveIntensity = 0.35; e.matEm[wi] = 0xffb020; e.matEI[wi] = 0.35; }
+      }
+      var wrm = bmat({ color: 0xffc23f, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+      var wr = new THREE.Mesh(G.ring1, wrm);
+      wr.rotation.x = -Math.PI / 2;
+      wr.position.y = 0.1;
+      wr.renderOrder = 2;
+      e.mesh.add(wr);
+      e.wardenRing = wr;
+      if (wardenSpawned === 1) emit('toast', 'WARDEN INBOUND - BREAK ITS SHIELD', 0xffc23f);
+    }
     if (px === undefined) { pickSpawn(); px = spawnPt.x; pz = spawnPt.z; }
     e.pos.set(px, 0, pz);
     if (kind === 'pigeon') { e.fly = true; e.hov = 6.5 + Math.random(); e.pos.y = e.hov; e.ang = Math.random() * TAU; e.dirC = Math.random() < 0.5 ? 1 : -1; }
@@ -841,6 +878,8 @@
     mode = 'spawn';
     spawnTimer = 0.2;
     lastLeft = -1;
+    wardenBudget = n >= 4 ? Math.min(2, 1 + Math.floor((n - 4) / 5)) : 0;
+    wardenSpawned = 0;
     emit('wave', n);
     emitLeft();
   }
@@ -2449,7 +2488,7 @@
     dying.length = 0;
     if (inited) { clearBars(); clearFx(); clearProjectiles(); clearZones(); clearLobs(); }
     queue.length = 0; qi = 0;
-    mode = 'idle'; active = false; waveNo = 0; lastLeft = -1;
+    mode = 'idle'; active = false; waveNo = 0; lastLeft = -1; wardenBudget = 0;
   };
 
   function clearZones() {
@@ -2457,6 +2496,7 @@
   }
 
   function disposeEnemy(e) {
+    if (e.wardenRing && e.wardenRing.material) { try { e.wardenRing.material.dispose(); } catch (x) { /* ignore */ } }
     if (e.mesh && e.mesh.parent) e.mesh.parent.remove(e.mesh);
     for (var i = 0; i < e.mats.length; i++) { try { e.mats[i].dispose(); } catch (x) { /* ignore */ } }
     if (e.parts.ringMat) { e.parts.ringMat.dispose(); e.parts.discMat.dispose(); }
@@ -2470,7 +2510,7 @@
     modeTimer = FIRST_DELAY;
     waveNo = 0;
     queue.length = 0; qi = 0;
-    lastLeft = -1;
+    lastLeft = -1; wardenBudget = 0;
   };
 
   E.stop = function () {
@@ -2536,6 +2576,19 @@
         for (var k2 = 0; k2 < ai2.length; k2++) {
           var ix = ai2[k2];
           e.mats[ix].emissiveIntensity = e.matEI[ix] * (0.8 + 0.7 * Math.sin(T * (e.kind === 'zoomkin' && e.armed ? 14 : 4.2) + e.accPh + k2 * 1.7));
+        }
+      }
+      if (e.warden) {
+        if (e.shield < e.maxShield) {
+          e.shieldT = (e.shieldT || 0) + dt;
+          if (e.shieldT > 3) e.shield = Math.min(e.maxShield, e.shield + e.maxShield * 0.12 * dt);
+        }
+        if (e.wardenRing) {
+          var wsk = e.maxShield > 0 ? e.shield / e.maxShield : 0;
+          var wrs = e.radius * (2.1 + 0.3 * Math.sin(T * 4.5 + e.accPh));
+          e.wardenRing.scale.set(wrs, wrs, wrs);
+          e.wardenRing.visible = wsk > 0.01;
+          e.wardenRing.rotation.z += dt * 2.5;
         }
       }
       animate(e, dt, e.mv > 0.1);

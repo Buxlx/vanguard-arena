@@ -138,6 +138,11 @@
   var trailPool = [], trailIdx = 0, trailGeo = null, trailMats = {};
   var fxPool = [], fxIdx = 0, fxGeo = null;
 
+  // pet drone companion
+  var petRoot = null, petEye = null, petRing = null, petRots = [];
+  var petPos = new THREE.Vector3(), petCd = 1.5, petBeam = null, petBeamLife = 0, petAccent = 0xffd23f;
+  var petStacks = 0, petSpin = 0, petPets = 0;
+
   // enemy hit accumulation (reused)
   var hitEnemies = [], hitDmg = [], hitPts = [];
 
@@ -146,8 +151,20 @@
   var tpsPos = new THREE.Vector3(), tpsInited = false;
   var moveYawSm = 0, moveYawSet = false;
   var throwAnimT = 0, hitFlinchT = 0;
+  var animPhase = 0, runK = 0, groundK = 1, aimK = 0;
   var curEffectiveView = 'first';
   var tmpV2 = new THREE.Vector3();
+
+  // Ara 3D Gen body for the live player (third-person view). It is the same Ara
+  // character the lobby shows, read with the r128 GLTFLoader so it can draw in
+  // the main scene. The procedural rig above is the fallback until it loads.
+  var ARA_GAME_ANIMS = ['rifle_idle', 'rifle_aim', 'rifle_run', 'rifle_sprint', 'rifle_walk',
+    'rifle_strafe_left', 'rifle_strafe_right', 'rifle_fire', 'rifle_reload',
+    'jump_start', 'jump_air', 'jump_land', 'fall', 'throw_grenade'];
+  P.ARA_GAME_ANIMS = ARA_GAME_ANIMS;
+  var araBody = null, araRig = null, araPivot = null, araTok = 0, araLoadId = null;
+  var araMod = null, araModP = null, araNameToId = null, araGlbCache = {};
+  var araTmp = new THREE.Vector3();
 
   // ---------------------------------------------------------------- helpers
   function emit() {
@@ -198,10 +215,64 @@
     return m;
   }
 
+  // Anime x Spider-Verse hero material: hard toon light bands, screen-space
+  // halftone dots in the shadows, a bright rim light in the operator accent
+  // and a cyan edge fringe. Used only by the hero body and the lobby figures.
+  function heroMat(hex, opts) {
+    opts = opts || {};
+    var c = new THREE.Color(hex); c.convertSRGBToLinear();
+    var acc = new THREE.Color(opts.accent !== undefined ? opts.accent : hex); acc.convertSRGBToLinear();
+    var em = new THREE.Color(opts.emissive !== undefined ? opts.emissive : 0x000000); em.convertSRGBToLinear();
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: c }, uAccent: { value: acc }, uEmissive: { value: em },
+        uEmissiveK: { value: opts.emissiveIntensity || 0 }, uRim: { value: opts.rim === undefined ? 1 : opts.rim }
+      },
+      vertexShader: [
+        'varying vec3 vN; varying vec3 vV;',
+        'void main() {',
+        '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+        '  vN = normalize(normalMatrix * normal);',
+        '  vV = normalize(-mv.xyz);',
+        '  gl_Position = projectionMatrix * mv;',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uColor; uniform vec3 uAccent; uniform vec3 uEmissive; uniform float uEmissiveK; uniform float uRim;',
+        'varying vec3 vN; varying vec3 vV;',
+        'void main() {',
+        '  vec3 N = normalize(vN);',
+        '  vec3 L = normalize(vec3(0.35, 0.75, 0.55));',
+        '  float ndl = dot(N, L);',
+        '  float band = smoothstep(-0.05, 0.05, ndl) * 0.45 + smoothstep(0.35, 0.45, ndl) * 0.35 + smoothstep(0.75, 0.85, ndl) * 0.2;',
+        '  float lit = 0.42 + 0.68 * band;',
+        '  vec2 gp = gl_FragCoord.xy / 5.0;',
+        '  float dd = length(fract(gp) - 0.5);',
+        '  float shadow = 1.0 - smoothstep(0.0, 0.5, band);',
+        '  float dots = 1.0 - (1.0 - smoothstep(0.18, 0.30, dd)) * shadow * 0.55;',
+        '  vec3 col = uColor * lit * dots;',
+        '  float rim = pow(1.0 - max(dot(N, normalize(vV)), 0.0), 2.4);',
+        '  col += (uAccent * 0.55 + vec3(0.05, 0.85, 1.0) * pow(rim, 2.0) * 0.35) * rim * uRim;',
+        '  col += uEmissive * uEmissiveK;',
+        '  gl_FragColor = vec4(col, 1.0);',
+        '}'
+      ].join('\n')
+    });
+  }
   function makeHM() {
     if (HM) return;
-    function m(h) { return VA.toon ? VA.toon(h) : new THREE.MeshLambertMaterial({ color: h }); }
-    HM = { skin: m(0xffc58a), outfit: m(0xff6b57), accent: m(0xffd23f), hair: m(0x2b1d14) };
+    function m(h, opts) { return heroMat(h, opts); }
+    HM = {
+      skin: m(0xffc58a, { rim: 0.6 }),
+      outfit: m(0xff6b57),
+      accent: m(0xffd23f, { emissive: 0xffd23f, emissiveIntensity: 0.12 }),
+      hair: m(0x2b1d14, { rim: 0.8 }),
+      pants: m(0x232a4a),
+      boot: m(0x1b1f36),
+      dark: m(0x14182c, { rim: 0.3 }),
+      cyan: m(0x19d3c5, { emissive: 0x19d3c5, emissiveIntensity: 0.45 }),
+      white: m(0xf4f0e6, { rim: 0.2 })
+    };
   }
   function mat(hex) {
     if (typeof hex === 'string' && HM && HM[hex]) return HM[hex];
@@ -221,12 +292,155 @@
     if (!HM) return;
     try {
       // VA.toon stores linear colours (renderer outputs sRGB), so convert here too
-      if (ch.skin !== undefined) HM.skin.color.set(ch.skin).convertSRGBToLinear();
-      if (ch.outfit !== undefined) HM.outfit.color.set(ch.outfit).convertSRGBToLinear();
-      if (ch.accent !== undefined) HM.accent.color.set(ch.accent).convertSRGBToLinear();
-      if (ch.hair !== undefined && HM.hair) HM.hair.color.set(ch.hair).convertSRGBToLinear();
+      function setC(m, hex) {
+        if (!m) return;
+        if (m.uniforms && m.uniforms.uColor) m.uniforms.uColor.value.set(hex).convertSRGBToLinear();
+        else if (m.color) m.color.set(hex).convertSRGBToLinear();
+      }
+      if (ch.skin !== undefined) setC(HM.skin, ch.skin);
+      if (ch.outfit !== undefined) setC(HM.outfit, ch.outfit);
+      if (ch.accent !== undefined) {
+        setC(HM.accent, ch.accent);
+        if (HM.accent.uniforms && HM.accent.uniforms.uAccent) HM.accent.uniforms.uAccent.value.set(ch.accent).convertSRGBToLinear();
+        if (HM.accent.uniforms && HM.accent.uniforms.uEmissive) HM.accent.uniforms.uEmissive.value.set(ch.accent).convertSRGBToLinear();
+      }
+      if (ch.hair !== undefined) setC(HM.hair, ch.hair);
     } catch (e) { /* ignore bad colours */ }
   }
+
+  // ---------------------------------------------------------------- pet drone
+  // A small hover drone that sits at the operator's right shoulder and zaps
+  // the closest enemy every few seconds. Coloured by the operator accent.
+  function applyPetColor(ch) {
+    if (!petRoot || !petEye) return;
+    petAccent = (ch && ch.accent) || '#ffd23f';
+    var hx = new THREE.Color(petAccent).getHex();
+    petEye.material.color.setHex(hx).convertSRGBToLinear();
+    if (petBeam) petBeam.material.color.setHex(hx).convertSRGBToLinear();
+  }
+  function buildPet() {
+    if (petRoot) return;
+    var ch = getCharacter();
+    var accHex = new THREE.Color(ch.accent || '#ffd23f').getHex();
+    petRoot = new THREE.Group();
+    var shellHex = 0x2c3152;
+    var shell = VA.toon ? VA.toon(shellHex) : new THREE.MeshLambertMaterial({ color: shellHex });
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), shell);
+    body.scale.set(1, 0.72, 1.12);
+    petRoot.add(body);
+    var eyeM = new THREE.MeshBasicMaterial({ color: accHex });
+    eyeM.color.convertSRGBToLinear();
+    eyeM.toneMapped = false;
+    petEye = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), eyeM);
+    petEye.position.set(0, 0.02, -0.2);
+    petRoot.add(petEye);
+    petRing = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 8, 20), eyeM);
+    petRing.rotation.x = Math.PI / 2;
+    petRoot.add(petRing);
+    for (var i = 0; i < 2; i++) {
+      var r = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.07), shell);
+      r.position.set(i ? 0.3 : -0.3, 0.1, 0);
+      petRoot.add(r);
+      petRots.push(r);
+    }
+    if (VA.addOutline) { try { VA.addOutline(petRoot, 0.016); } catch (e) { /* ignore */ } }
+    var bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    bg.setDrawRange(0, 2);
+    var bm = new THREE.LineBasicMaterial({ color: accHex, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+    bm.color.convertSRGBToLinear();
+    bm.toneMapped = false;
+    petBeam = new THREE.Line(bg, bm);
+    petBeam.frustumCulled = false;
+    petBeam.visible = false;
+    petRoot.visible = false;
+    VA.scene.add(petRoot);
+    VA.scene.add(petBeam);
+    var sp = VA.SPAWN || { x: 0, y: 0, z: 8 };
+    petPos.set(sp.x + 1.5, sp.y + 1.2, sp.z - 1.1);
+    petRoot.position.copy(petPos);
+    applyPetColor(ch);
+    P.pet = petRoot;
+  }
+  function updatePet(dt) {
+    if (!petRoot) return;
+    if (petBeam) {
+      if (petBeamLife > 0) {
+        petBeamLife -= dt;
+        if (petBeamLife <= 0) petBeam.visible = false;
+        else petBeam.material.opacity = Math.max(0, petBeamLife / 0.16) * 0.9;
+      }
+    }
+    var on = !!(VA.state && VA.state.playing) && !P.dead;
+    petRoot.visible = on;
+    if (!on) { if (petBeam) petBeam.visible = false; return; }
+    var sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
+    var tx = P.pos.x + cy * 1.5 - sy * 1.1;
+    var ty = P.pos.y + 1.2 + Math.sin(T * 2.6) * 0.07;
+    var tz = P.pos.z - sy * 1.5 - cy * 1.1;
+    var k = Math.min(1, dt * 5.5);
+    petPos.x += (tx - petPos.x) * k; petPos.y += (ty - petPos.y) * k; petPos.z += (tz - petPos.z) * k;
+    if (petSpin > 0) petSpin = Math.max(0, petSpin - dt);
+    petRoot.position.copy(petPos);
+    if (petSpin > 0) petRoot.position.y += Math.abs(Math.sin(petSpin * 9)) * 0.22;
+    petRoot.rotation.y = P.yaw + petSpin * 9;
+    for (var i = 0; i < petRots.length; i++) petRots[i].rotation.y += dt * (i ? 18 : -18);
+    petRing.rotation.z += dt * 2.2;
+    petRing.scale.setScalar(1 + petStacks * 0.14 + (petSpin > 0 ? Math.sin(petSpin * 30) * 0.18 : 0));
+    petEye.scale.setScalar(0.85 + Math.sin(T * 7) * 0.15 + petStacks * 0.08);
+    petCd -= dt;
+    if (petCd > 0) return;
+    var list = VA.enemies || [], best = null, bd = 15 * 15;
+    for (var j = 0; j < list.length; j++) {
+      var e = list[j];
+      if (!e || e.dead || !e.pos) continue;
+      var dx = e.pos.x - P.pos.x, dz = e.pos.z - P.pos.z;
+      var d2 = dx * dx + dz * dz;
+      if (d2 < bd) { bd = d2; best = e; }
+    }
+    if (!best) { petCd = 0.4; return; }
+    // Kill-chain overcharge: each combo link makes the pet zap harder and faster.
+    // At 4 links the zap also arcs to one more enemy.
+    petCd = Math.max(0.9, 2.2 - petStacks * 0.3);
+    var hy = best.pos.y + (best.height || 1.5) * 0.6;
+    var accHex = new THREE.Color(petAccent).getHex();
+    try { best.takeDamage(10 + petStacks * 4, new THREE.Vector3(best.pos.x, hy, best.pos.z)); } catch (err) { /* ignore */ }
+    if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(best.pos.x, hy, best.pos.z, accHex, 8 + petStacks * 2);
+    var bp = petBeam.geometry.attributes.position;
+    bp.setXYZ(0, petPos.x, petPos.y, petPos.z);
+    bp.setXYZ(1, best.pos.x, hy, best.pos.z);
+    var chained = false;
+    if (petStacks >= 4) {
+      var second = null, sd = 10 * 10;
+      for (var k = 0; k < list.length; k++) {
+        var e2 = list[k];
+        if (!e2 || e2 === best || e2.dead || !e2.pos) continue;
+        var ax = e2.pos.x - best.pos.x, az = e2.pos.z - best.pos.z;
+        var ad = ax * ax + az * az;
+        if (ad < sd) { sd = ad; second = e2; }
+      }
+      if (second) {
+        var sy2 = second.pos.y + (second.height || 1.5) * 0.6;
+        try { second.takeDamage(16, new THREE.Vector3(second.pos.x, sy2, second.pos.z)); } catch (err) { /* ignore */ }
+        if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(second.pos.x, sy2, second.pos.z, accHex, 12);
+        bp.setXYZ(2, second.pos.x, sy2, second.pos.z);
+        chained = true;
+      }
+    }
+    petBeam.geometry.setDrawRange(0, chained ? 3 : 2);
+    bp.needsUpdate = true;
+    petBeam.visible = true;
+    petBeamLife = 0.16;
+    petBeam.material.opacity = 0.9;
+  }
+
+  P.setOvercharge = function (n) { petStacks = Math.max(0, Math.min(4, n | 0)); };
+  P.petDrone = function () {
+    if (!petRoot || !(VA.state && VA.state.playing) || P.dead) return 0;
+    petSpin = 0.7; petPets++;
+    if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(petPos.x, petPos.y, petPos.z, new THREE.Color(petAccent).getHex(), 10);
+    return petPets;
+  };
 
   function part(parent, geo, hex, x, y, z, rx, ry, rz) {
     var m = new THREE.Mesh(geo, mat(hex));
@@ -466,175 +680,522 @@
     for (var i = 0; i < worldGuns.length; i++) worldGuns[i].visible = show && (i === cur);
   }
 
-  function buildBody() {
-    if (bodyRoot || !VA.scene) return;
-    bodyRoot = new THREE.Group();
-    bodyRoot.visible = false;
+  // ---------------------------------------------------------------- hero rig
+  // Shared human-like operator rig (about 1.88 m tall) for the live player
+  // body and the lobby operator figures. Smooth tapered limbs, rounded joints,
+  // a face with nose, mouth and eyes, layered hair, a cap, hands with fingers
+  // and armoured boots. It keeps the anime x Spider-Verse finish: toon bands
+  // and halftone dots (heroMat) plus bold ink outlines.
+  // Front of the model is -Z. Returns the root group and the named joints.
+  function buildRig(getMat, outline) {
+    var SPH = new THREE.SphereGeometry(1, 18, 12);
+    function add(parent, geo, key, x, y, z) {
+      var mesh = new THREE.Mesh(geo, getMat(key));
+      mesh.position.set(x || 0, y || 0, z || 0);
+      if (outline && VA.addOutline) { try { VA.addOutline(mesh, OUTLINE); } catch (e) { /* ignore */ } }
+      parent.add(mesh);
+      return mesh;
+    }
+    function orb(parent, rx, ry, rz, key, x, y, z) {
+      var mesh = add(parent, SPH, key, x, y, z);
+      mesh.scale.set(rx, ry, rz);
+      return mesh;
+    }
+    function boxm(parent, w, h, l, key, x, y, z, rz) {
+      var mesh = add(parent, new THREE.BoxGeometry(w, h, l), key, x, y, z);
+      if (rz) mesh.rotation.z = rz;
+      return mesh;
+    }
+    // tapered bone hanging down from the parent origin, round at both joints
+    function bone(parent, rTop, rBot, len, key, y) {
+      y = y || 0;
+      add(parent, new THREE.CylinderGeometry(rTop, rBot, len, 14), key, 0, y - len / 2, 0);
+      orb(parent, rTop, rTop, rTop, key, 0, y, 0);
+      orb(parent, rBot, rBot, rBot, key, 0, y - len, 0);
+    }
+    // tapered column rising from the parent origin
+    function column(parent, rBot, rTop, len, key, y) {
+      y = y || 0;
+      var mesh = add(parent, new THREE.CylinderGeometry(rTop, rBot, len, 16), key, 0, y + len / 2, 0);
+      orb(parent, rBot, rBot, rBot, key, 0, y, 0);
+      return mesh;
+    }
 
-    // Chibi-toon proportions: big head, short chunky limbs, stocky torso -
-    // matches the bright stylised mobile-shooter reference art rather than a
-    // realistic adult figure. Total height ~1.53 (down from ~1.69) with the
-    // head alone now ~1:4.5 of that, vs. ~1:9 before.
+    var root = new THREE.Group();
+
+    // ---- pelvis
     var hips = new THREE.Group();
-    hips.position.y = 0.6;
-    bodyRoot.add(hips);
-    box(hips, 0.38, 0.18, 0.22, 'outfit', 0, 0, 0);
+    hips.position.y = 0.94;
+    root.add(hips);
+    orb(hips, 0.158, 0.112, 0.118, 'pants', 0, 0.0, 0);
+    orb(hips, 0.172, 0.075, 0.132, 'outfit', 0, 0.04, 0);          // jacket hem
+    orb(hips, 0.166, 0.030, 0.126, 'boot', 0, 0.082, 0);           // belt
+    boxm(hips, 0.05, 0.042, 0.02, 'accent', 0, 0.082, -0.126);     // buckle
+    boxm(hips, 0.045, 0.075, 0.05, 'boot', -0.165, 0.02, -0.02);   // pouch L
+    boxm(hips, 0.045, 0.075, 0.05, 'boot', 0.165, 0.02, -0.02);    // pouch R
 
+    // ---- torso
     var torso = new THREE.Group();
-    torso.position.y = 0.16;
+    torso.position.y = 0.05;
     hips.add(torso);
-    box(torso, 0.42, 0.4, 0.26, 'outfit', 0, 0.2, 0);
-    box(torso, 0.34, 0.09, 0.28, 'accent', 0, 0.37, 0);
-    box(torso, 0.3, 0.3, 0.16, 'accent', 0, 0.21, 0.18);
+    column(torso, 0.132, 0.150, 0.19, 'outfit', 0);                // waist to ribs
+    var chest = column(torso, 0.150, 0.180, 0.21, 'outfit', 0.19); // ribcage
+    chest.scale.z = 0.72;
+    orb(torso, 0.212, 0.072, 0.10, 'outfit', 0, 0.425, 0);         // shoulders
+    orb(torso, 0.068, 0.07, 0.036, 'outfit', -0.075, 0.345, -0.115); // pec L
+    orb(torso, 0.068, 0.07, 0.036, 'outfit', 0.075, 0.345, -0.115);  // pec R
+    orb(torso, 0.105, 0.055, 0.095, 'accent', 0, 0.475, 0.0);      // collar
+    orb(torso, 0.115, 0.065, 0.07, 'outfit', 0, 0.465, 0.075);     // hood
+    orb(torso, 0.040, 0.040, 0.022, 'accent', 0.062, 0.365, -0.136); // chest emblem
+    boxm(torso, 0.014, 0.34, 0.02, 'accent', 0, 0.22, -0.142);     // zip
+    boxm(torso, 0.032, 0.30, 0.02, 'boot', -0.086, 0.28, -0.132, 0.06);  // strap L
+    boxm(torso, 0.032, 0.30, 0.02, 'boot', 0.086, 0.28, -0.132, -0.06);  // strap R
+    orb(torso, 0.145, 0.18, 0.10, 'accent', 0, 0.30, 0.185);       // backpack
+    boxm(torso, 0.10, 0.032, 0.03, 'cyan', 0, 0.31, 0.275);        // backpack light
 
     var chestAnchor = new THREE.Object3D();
-    chestAnchor.position.set(0, 0.24, -0.18);
+    chestAnchor.position.set(0, 0.30, -0.19);
     torso.add(chestAnchor);
-    bodyParts.chestAnchor = chestAnchor;
 
+    // ---- neck and head
     var neck = new THREE.Group();
-    neck.position.set(0, 0.4, 0);
+    neck.position.set(0, 0.50, 0.005);
     torso.add(neck);
+    column(neck, 0.050, 0.046, 0.09, 'skin', 0);
     var head = new THREE.Group();
+    head.position.y = 0.08;
     neck.add(head);
-    ball(head, 0.2, 'skin', 0, 0.19, 0);
-    var hairMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.4), (HM && HM.hair) || mat(0x2b1d14));
-    hairMesh.position.set(0, 0.33, -0.02);
-    if (VA.addOutline) { try { VA.addOutline(hairMesh, OUTLINE); } catch (e) { /* ignore */ } }
-    head.add(hairMesh);
-    bodyParts.head = head;
+    orb(head, 0.098, 0.116, 0.108, 'skin', 0, 0.165, 0.005);       // skull
+    orb(head, 0.078, 0.076, 0.086, 'skin', 0, 0.098, -0.016);      // jaw and cheeks
+    orb(head, 0.04, 0.032, 0.04, 'skin', 0, 0.062, -0.05);         // chin
+    orb(head, 0.03, 0.028, 0.03, 'skin', -0.05, 0.128, -0.072);    // cheekbone L
+    orb(head, 0.03, 0.028, 0.03, 'skin', 0.05, 0.128, -0.072);     // cheekbone R
+    orb(head, 0.017, 0.03, 0.026, 'skin', 0, 0.142, -0.102);       // nose
+    orb(head, 0.022, 0.016, 0.018, 'skin', 0, 0.124, -0.103);      // nose tip
+    boxm(head, 0.038, 0.008, 0.01, 'dark', 0, 0.084, -0.093);      // mouth
+    orb(head, 0.018, 0.032, 0.022, 'skin', -0.097, 0.155, 0.008);  // ear L
+    orb(head, 0.018, 0.032, 0.022, 'skin', 0.097, 0.155, 0.008);   // ear R
+    orb(head, 0.024, 0.018, 0.010, 'white', -0.040, 0.170, -0.085); // eye L
+    orb(head, 0.024, 0.018, 0.010, 'white', 0.040, 0.170, -0.085);  // eye R
+    orb(head, 0.011, 0.013, 0.007, 'dark', -0.040, 0.169, -0.091);  // iris L
+    orb(head, 0.011, 0.013, 0.007, 'dark', 0.040, 0.169, -0.091);   // iris R
+    orb(head, 0.004, 0.004, 0.004, 'white', -0.036, 0.174, -0.096); // glint L
+    orb(head, 0.004, 0.004, 0.004, 'white', 0.044, 0.174, -0.096);  // glint R
+    boxm(head, 0.044, 0.010, 0.014, 'hair', -0.041, 0.200, -0.090, -0.14); // brow L
+    boxm(head, 0.044, 0.010, 0.014, 'hair', 0.041, 0.200, -0.090, 0.14);   // brow R
+    orb(head, 0.108, 0.108, 0.108, 'hair', 0, 0.205, 0.018);       // hair volume
+    orb(head, 0.094, 0.085, 0.07, 'hair', 0, 0.14, 0.062);         // nape
+    orb(head, 0.03, 0.07, 0.065, 'hair', -0.09, 0.185, 0.01);      // side L
+    orb(head, 0.03, 0.07, 0.065, 'hair', 0.09, 0.185, 0.01);       // side R
+    orb(head, 0.062, 0.040, 0.032, 'hair', -0.042, 0.240, -0.080); // fringe lock L
+    orb(head, 0.058, 0.036, 0.032, 'hair', 0.03, 0.244, -0.082);   // fringe lock R
+    orb(head, 0.04, 0.05, 0.03, 'hair', 0.074, 0.215, -0.07);      // temple lock
+    orb(head, 0.110, 0.060, 0.113, 'outfit', 0, 0.268, 0.008);     // cap crown
+    orb(head, 0.096, 0.018, 0.080, 'accent', 0, 0.255, -0.112);    // cap brim
+    orb(head, 0.018, 0.018, 0.018, 'accent', 0, 0.330, 0.008);     // cap button
 
+    // ---- arms
     function buildArm(sign) {
       var shoulder = new THREE.Group();
-      shoulder.position.set(sign * 0.26, 0.38, 0);
+      shoulder.position.set(sign * 0.205, 0.42, 0);
       torso.add(shoulder);
-      ball(shoulder, 0.08, 'outfit', 0, -0.02, 0);
-      var upper = new THREE.Group();
-      shoulder.add(upper);
-      box(upper, 0.11, 0.17, 0.11, 'outfit', 0, -0.09, 0);
+      orb(shoulder, 0.068, 0.068, 0.070, 'outfit', 0, 0, 0);              // deltoid
+      orb(shoulder, 0.080, 0.045, 0.084, 'accent', sign * 0.012, 0.038, 0); // shoulder pad
+      bone(shoulder, 0.060, 0.050, 0.29, 'outfit', 0);                    // upper arm
+      orb(shoulder, 0.052, 0.085, 0.058, 'outfit', 0, -0.15, -0.008);     // biceps
       var elbow = new THREE.Group();
-      elbow.position.set(0, -0.17, 0);
-      upper.add(elbow);
-      ball(elbow, 0.06, 'skin', 0, 0, 0);
-      var fore = new THREE.Group();
-      elbow.add(fore);
-      box(fore, 0.1, 0.16, 0.1, 'skin', 0, -0.08, 0);
-      var hand = new THREE.Object3D();
-      hand.position.set(0, -0.17, 0);
-      fore.add(hand);
-      return { upper: upper, elbow: elbow, hand: hand };
+      elbow.position.set(0, -0.29, 0);
+      shoulder.add(elbow);
+      orb(elbow, 0.046, 0.052, 0.05, 'accent', 0, 0.0, 0.014);            // elbow pad
+      bone(elbow, 0.048, 0.040, 0.26, 'outfit', 0);                       // forearm
+      orb(elbow, 0.046, 0.075, 0.05, 'outfit', 0, -0.10, -0.004);         // forearm muscle
+      orb(elbow, 0.040, 0.026, 0.040, 'boot', 0, -0.235, 0);              // glove cuff
+      var hand = new THREE.Group();
+      hand.position.set(0, -0.265, 0);
+      elbow.add(hand);
+      orb(hand, 0.034, 0.046, 0.024, 'skin', 0, -0.028, 0);               // palm
+      orb(hand, 0.010, 0.032, 0.013, 'skin', -0.027, -0.088, -0.006);     // fingers
+      orb(hand, 0.010, 0.036, 0.013, 'skin', -0.009, -0.092, -0.008);
+      orb(hand, 0.010, 0.035, 0.013, 'skin', 0.009, -0.092, -0.008);
+      orb(hand, 0.010, 0.030, 0.013, 'skin', 0.027, -0.088, -0.006);
+      orb(hand, 0.012, 0.028, 0.014, 'skin', -sign * 0.036, -0.042, -0.02); // thumb
+      var anchor = new THREE.Object3D();
+      anchor.position.set(0, -0.055, -0.02);
+      hand.add(anchor);
+      return { shoulder: shoulder, elbow: elbow, hand: hand, anchor: anchor };
     }
     var armR = buildArm(1), armL = buildArm(-1);
-    bodyParts.armR = armR.upper; bodyParts.armL = armL.upper;
-    bodyParts.elbowR = armR.elbow; bodyParts.elbowL = armL.elbow;
-    bodyParts.handAnchor = armR.hand;
 
+    // ---- legs
     function buildLeg(sign) {
       var thigh = new THREE.Group();
-      thigh.position.set(sign * 0.12, -0.06, 0);
+      thigh.position.set(sign * 0.092, -0.03, 0);
       hips.add(thigh);
-      ball(thigh, 0.09, 'outfit', 0, -0.02, 0);
-      box(thigh, 0.15, 0.24, 0.17, 'outfit', 0, -0.12, 0);
+      orb(thigh, 0.084, 0.084, 0.084, 'pants', 0, 0, 0);
+      bone(thigh, 0.080, 0.060, 0.44, 'pants', 0);
+      orb(thigh, 0.068, 0.115, 0.074, 'pants', 0, -0.17, -0.014);          // quad
       var shin = new THREE.Group();
-      shin.position.set(0, -0.24, 0);
+      shin.position.set(0, -0.44, 0);
       thigh.add(shin);
-      box(shin, 0.13, 0.22, 0.13, 'accent', 0, -0.11, 0);
-      box(shin, 0.14, 0.1, 0.19, 0x2a2a35, 0, -0.25, 0.02);
-      return { thigh: thigh, shin: shin };
+      orb(shin, 0.058, 0.062, 0.052, 'accent', 0, -0.005, -0.032);         // knee pad
+      bone(shin, 0.056, 0.042, 0.42, 'outfit', 0);
+      orb(shin, 0.052, 0.088, 0.058, 'outfit', 0, -0.11, 0.02);            // calf
+      orb(shin, 0.050, 0.045, 0.052, 'boot', 0, -0.345, 0);               // boot cuff
+      var foot = new THREE.Group();
+      foot.position.set(0, -0.42, 0);
+      shin.add(foot);
+      orb(foot, 0.056, 0.05, 0.115, 'boot', 0, -0.005, -0.048);            // boot
+      orb(foot, 0.052, 0.042, 0.055, 'boot', 0, -0.012, -0.118);           // toe
+      boxm(foot, 0.098, 0.022, 0.235, 'white', 0, -0.038, -0.05);          // sole
+      boxm(foot, 0.104, 0.018, 0.05, 'accent', 0, -0.03, 0.045);           // heel guard
+      return { thigh: thigh, shin: shin, foot: foot };
     }
     var legR = buildLeg(1), legL = buildLeg(-1);
-    bodyParts.legR = legR.thigh; bodyParts.legL = legL.thigh;
-    bodyParts.shinR = legR.shin; bodyParts.shinL = legL.shin;
 
+    root.traverse(function (o) { o.frustumCulled = false; });
+    return {
+      root: root, hips: hips, torso: torso, neck: neck, head: head, chestAnchor: chestAnchor,
+      armR: armR.shoulder, armL: armL.shoulder, elbowR: armR.elbow, elbowL: armL.elbow,
+      handR: armR.hand, handL: armL.hand, handAnchor: armR.anchor,
+      legR: legR.thigh, legL: legL.thigh, shinR: legR.shin, shinL: legL.shin,
+      footR: legR.foot, footL: legL.foot
+    };
+  }
+
+  function buildBody() {
+    if (bodyRoot || !VA.scene) return;
+    makeHM();
+    var rig = buildRig(mat, true);
+    // Container: the procedural rig now, the Ara model once it has loaded.
+    bodyRoot = new THREE.Group();
+    bodyRoot.visible = false;
+    araRig = rig.root;
+    bodyRoot.add(araRig);
+    var keys = ['hips', 'torso', 'neck', 'head', 'chestAnchor', 'armR', 'armL', 'elbowR', 'elbowL',
+      'handR', 'handL', 'handAnchor', 'legR', 'legL', 'shinR', 'shinL', 'footR', 'footL'];
+    for (var i = 0; i < keys.length; i++) bodyParts[keys[i]] = rig[keys[i]];
     bodyRoot.traverse(function (o) {
       o.frustumCulled = false;
       if (o.isMesh) o.castShadow = true;
     });
     VA.scene.add(bodyRoot);
+    ensureAraBody(getCharacter());
   }
 
-  // Standalone recolourable figure for a lobby operator-preview scene - NOT
-  // the live player body. Mirrors buildBody()'s chibi proportions exactly,
-  // but is fully self-contained (own group, own materials built straight
-  // from hex colours rather than the HM/mat() shared-material shortcuts) so
-  // building or recolouring it can never affect the real player model.
-  // Intentionally duplicated rather than shared: safer than refactoring the
-  // live buildBody() to take parameters, at the cost of needing both updated
-  // if the proportions change again.
+  // ---------------------------------------------------------------- Ara body (third-person player)
+  function loadAraModuleP() {
+    if (!araModP) araModP = import('ara3d').then(function (m) { araMod = m; return m; });
+    return araModP;
+  }
+  function araColors(ch) {
+    // Same colours the lobby passes to Ara for this operator.
+    return { outfit: ch.outfit, top: ch.outfit, jacket: ch.accent, bottom: '#1c1c22', shoes: '#1c1c22' };
+  }
+  // Cloth materials that take an operator's colours, and which colour on each.
+  var ARA_CLOTH = { 'Fatigue shirt': 'outfit', 'Fatigue pants': 'outfit', 'Tactical vest': 'accent', 'Helmet': 'accent' };
+  function araHexRgb(hex) {
+    hex = String(hex || '').replace('#', '');
+    if (hex.length === 3) hex = hex.charAt(0) + hex.charAt(0) + hex.charAt(1) + hex.charAt(1) + hex.charAt(2) + hex.charAt(2);
+    return { r: parseInt(hex.substring(0, 2), 16) / 255, g: parseInt(hex.substring(2, 4), 16) / 255, b: parseInt(hex.substring(4, 6), 16) / 255 };
+  }
+  function araShade(rgb, amt) {
+    // amt: negative darkens toward black, positive lightens toward white.
+    var r = rgb.r, g = rgb.g, b = rgb.b;
+    if (amt < 0) { r *= (1 + amt); g *= (1 + amt); b *= (1 + amt); }
+    else { r += (1 - r) * amt; g += (1 - g) * amt; b += (1 - b) * amt; }
+    return { r: r, g: g, b: b };
+  }
+  function araMix(a, b, t) { return { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t }; }
+  function araTintedCanvas(img, ch, kind) {
+    var w = (img && img.width) || 512, h = (img && img.height) || 512;
+    var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    var g = cv.getContext('2d');
+    try { g.drawImage(img, 0, 0, w, h); } catch (e) { return cv; }
+    var data; try { data = g.getImageData(0, 0, w, h); } catch (e) { return cv; } // tainted canvas: keep original
+    var d = data.data;
+    // Luminance range (2nd..98th percentile) so flat texture blotches map cleanly.
+    var lums = [];
+    for (var i = 0; i < d.length; i += 4) { if (d[i + 3] < 8) continue; lums.push((0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255); }
+    if (lums.length < 10) return cv;
+    lums.sort(function (a, b) { return a - b; });
+    var lo = lums[Math.floor(lums.length * 0.02)], hi = lums[Math.floor(lums.length * 0.98)];
+    var span = Math.max(0.05, hi - lo);
+    var base = araHexRgb(kind === 'accent' ? ch.accent : ch.outfit);
+    var dark = araShade(base, -0.42), light = araMix(base, { r: 1, g: 1, b: 1 }, 0.32);
+    for (var i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 8) continue;
+      var L = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+      var t = (L - lo) / span; if (t < 0) t = 0; if (t > 1) t = 1;
+      var r, gg, bb;
+      if (kind === 'accent') {
+        var f = 0.62 + 0.38 * t;
+        r = base.r * f; gg = base.g * f; bb = base.b * f;
+      } else if (t < 0.30) {
+        r = dark.r; gg = dark.g; bb = dark.b;
+      } else if (t < 0.72) {
+        r = base.r; gg = base.g; bb = base.b;
+      } else {
+        r = light.r; gg = light.g; bb = light.b;
+      }
+      d[i] = Math.round(r * 255); d[i + 1] = Math.round(gg * 255); d[i + 2] = Math.round(bb * 255);
+    }
+    g.putImageData(data, 0, 0);
+    return cv;
+  }
+  function araClothTexture(srcTex, name, ch, T) {
+    var kind = ARA_CLOTH[name];
+    if (!kind || !srcTex || !srcTex.image) return null;
+    var canvas = araTintedCanvas(srcTex.image, ch, kind);
+    var tex = new T.CanvasTexture(canvas);
+    if ('encoding' in tex && T.sRGBEncoding !== undefined) tex.encoding = T.sRGBEncoding;
+    if ('colorSpace' in tex && T.SRGBColorSpace !== undefined) tex.colorSpace = T.SRGBColorSpace;
+    tex.wrapS = srcTex.wrapS; tex.wrapT = srcTex.wrapT; tex.flipY = srcTex.flipY;
+    tex.minFilter = srcTex.minFilter; tex.magFilter = srcTex.magFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }
+  function araGlbFor(ch, id) {
+    // The lobby already built this operator's Ara character: reuse its GLB.
+    if (VA.araCharacterGLB && VA.araCharacterGLB.id === id && VA.araCharacterGLB.glb) {
+      var shared = VA.araCharacterGLB.glb;
+      return loadAraModuleP().then(function () { return shared; });
+    }
+    if (!araGlbCache[id]) {
+      araGlbCache[id] = loadAraModuleP().then(function (ara) {
+        return ara.createCharacterGLB('The Soldier', { detail: 'medium', animations: ARA_GAME_ANIMS, weapon: 'rifle', colors: araColors(ch) });
+      });
+      araGlbCache[id].catch(function () { delete araGlbCache[id]; });
+    }
+    return araGlbCache[id];
+  }
+  function ensureAraBody(ch) {
+    ch = ch || getCharacter();
+    var id = ch.id || 'rook';
+    if ((araBody && araBody.charId === id) || araLoadId === id) return;
+    if (typeof THREE.GLTFLoader !== 'function') return; // loader missing: keep the procedural rig
+    araLoadId = id;
+    var token = ++araTok;
+    araGlbFor(ch, id).then(function (glb) {
+      if (token !== araTok || !bodyRoot) return;
+      var buf = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength);
+      new THREE.GLTFLoader().parse(buf, '', function (gltf) {
+        if (token !== araTok || !bodyRoot) return;
+        try { installAraBody(gltf, id, ch); } catch (e) { araLoadId = null; console.warn('Ara body skipped', e); }
+      }, function (e) { if (token === araTok) araLoadId = null; console.warn('Ara body skipped', e); });
+    }).catch(function (e) { if (token === araTok) araLoadId = null; console.warn('Ara body skipped', e); });
+  }
+  function freeAraBody(A) {
+    if (!A) return;
+    try { A.mixer.stopAllAction(); A.mixer.uncacheRoot(A.root); } catch (e) { /* ignore */ }
+    if (A.wrap && A.wrap.parent) A.wrap.parent.remove(A.wrap);
+    try {
+      A.root.traverse(function (o) {
+        if (!o.isMesh) return;
+        if (o.geometry) o.geometry.dispose();
+        var ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (var i = 0; i < ms.length; i++) {
+          var m = ms[i]; if (!m) continue;
+          if (m.map && m.map.dispose) m.map.dispose();
+          if (m.dispose) m.dispose();
+        }
+      });
+    } catch (e) { /* ignore */ }
+  }
+  // Inverted-hull ink line for skinned meshes. r128's MeshBasicMaterial path
+  // has no skinning normal without an env map, so this small ShaderMaterial
+  // pulls in the stock skinning chunks itself and pushes vertices out along
+  // the skinned normal by a fixed width in metres.
+  function araOutlineMat() {
+    return new THREE.ShaderMaterial({
+      uniforms: { uThick: { value: 0.02 }, uColor: { value: new THREE.Color(0x14102b) } },
+      vertexShader: [
+        '#include <common>',
+        '#include <skinning_pars_vertex>',
+        'uniform float uThick;',
+        'void main() {',
+        '  #include <beginnormal_vertex>',
+        '  #include <skinbase_vertex>',
+        '  #include <skinnormal_vertex>',
+        '  #include <begin_vertex>',
+        '  #include <skinning_vertex>',
+        '  vec3 vaSc = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));',
+        '  transformed += normalize(objectNormal) * uThick / max(max(vaSc.x, vaSc.y), max(vaSc.z, 0.0001));',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(transformed, 1.0);',
+        '}'
+      ].join('\n'),
+      fragmentShader: 'uniform vec3 uColor;\nvoid main() { gl_FragColor = vec4(uColor, 1.0); }',
+      side: THREE.BackSide, fog: false, skinning: true
+    });
+  }
+  function installAraBody(gltf, charId, ch) {
+    ch = ch || getCharacter();
+    var T = THREE;
+    var root = gltf.scene || gltf.scenes[0];
+    if (!root) { araLoadId = null; return; }
+    // Exported clip names -> Ara clip ids ("Rifle run" -> rifle_run)
+    if (!araNameToId) {
+      araNameToId = {};
+      var list = (araMod && araMod.ANIMATIONS) || [];
+      for (var ai = 0; ai < list.length; ai++) araNameToId[list[ai].name] = list[ai].id;
+    }
+    // Toon bands + ink outline, matching the lobby character and the game hero.
+    var grad = new T.DataTexture(new Uint8Array([70, 140, 215, 255]), 4, 1, T.RedFormat);
+    grad.minFilter = grad.magFilter = T.NearestFilter; grad.generateMipmaps = false; grad.needsUpdate = true;
+    var outMat = araOutlineMat();
+    // The built-in Ara rifle is hidden: the game's own weapon models take its place.
+    var gunMats = { Gunmetal: 1, Polymer: 1 };
+    var cache = [], meshes = [];
+    root.traverse(function (o) { if (o.isSkinnedMesh || o.isMesh) meshes.push(o); });
+    for (var i = 0; i < meshes.length; i++) {
+      var o = meshes[i], src = o.material;
+      if (!src || !src.color) continue;
+      if (gunMats[src.name]) { o.visible = false; continue; }
+      var tm = null;
+      for (var k = 0; k < cache.length; k++) if (cache[k].src === src) { tm = cache[k].mat; break; }
+      if (!tm) {
+        var clothMap = araClothTexture(src.map, src.name, ch, T);
+        tm = new T.MeshToonMaterial({ color: src.map ? 0xffffff : src.color.clone(), map: clothMap || src.map || null, gradientMap: grad, skinning: true });
+        cache.push({ src: src, mat: tm });
+      }
+      o.material = tm;
+      o.frustumCulled = false;
+      o.castShadow = true;
+      if (o.isSkinnedMesh && o.skeleton) {
+        var out = new T.SkinnedMesh(o.geometry, outMat);
+        out.bind(o.skeleton, o.bindMatrix);
+        out.frustumCulled = false;
+        out.castShadow = false;
+        o.add(out);
+      }
+    }
+    var hand = null;
+    root.traverse(function (o) { if (o.isBone && o.name === 'RightHand') hand = o; });
+    var wrap = new T.Group();
+    wrap.rotation.y = Math.PI; // Ara faces +Z; the game body faces -Z
+    wrap.add(root);
+    // Swap in: drop the previous Ara body and the procedural rig.
+    if (araBody) { freeAraBody(araBody); araBody = null; }
+    if (araRig && araRig.parent) araRig.parent.remove(araRig);
+    bodyRoot.add(wrap);
+    // Weapon models: move them from the rig hand to a pivot on the Ara right hand.
+    if (!araPivot) { araPivot = new T.Object3D(); araPivot.name = 'ara-gun-pivot'; }
+    bodyRoot.add(araPivot);
+    for (var w = 0; w < worldGuns.length; w++) {
+      araPivot.add(worldGuns[w]);
+      worldGuns[w].rotation.set(0, 0, 0);
+    }
+    var mixer = new T.AnimationMixer(root);
+    var actions = {}, n = 0;
+    for (var c = 0; c < gltf.animations.length; c++) {
+      var clip = gltf.animations[c];
+      var id = araNameToId[clip.name] || clip.name;
+      if (ARA_GAME_ANIMS.indexOf(id) < 0) continue;
+      actions[id] = mixer.clipAction(clip); n++;
+    }
+    araBody = {
+      charId: charId, wrap: wrap, root: root, mixer: mixer, actions: actions, clipCount: n,
+      current: null, lock: 0, lockId: '', wasGround: true, airT: 0, hand: hand, pivot: araPivot
+    };
+    if (araRig) araRig.visible = false;
+    araLoadId = null;
+    bodyRoot.updateMatrixWorld(true);
+    setAraAction('rifle_idle', 0.01, 1);
+    bodyRoot.visible = (curEffectiveView === 'third');
+  }
+  function setAraAction(id, fade, timeScale) {
+    var A = araBody; if (!A) return false;
+    var act = A.actions[id]; if (!act) return false;
+    var f = fade === undefined ? 0.16 : fade, ts = timeScale || 1;
+    if (A.current === id) { act.timeScale = ts; return true; }
+    var prev = A.current ? A.actions[A.current] : null;
+    act.reset(); act.timeScale = ts; act.setLoop(THREE.LoopRepeat, Infinity); act.clampWhenFinished = false;
+    act.fadeIn(f).play();
+    if (prev && prev !== act) prev.fadeOut(f);
+    A.current = id;
+    return true;
+  }
+  function playAraOnce(id, fade, timeScale, lock) {
+    var A = araBody; if (!A) return false;
+    var act = A.actions[id]; if (!act) return false;
+    var f = fade === undefined ? 0.08 : fade, ts = timeScale || 1;
+    var prev = A.current ? A.actions[A.current] : null;
+    act.reset(); act.timeScale = ts; act.setLoop(THREE.LoopOnce, 1); act.clampWhenFinished = true;
+    act.fadeIn(f).play();
+    if (prev && prev !== act) prev.fadeOut(f);
+    A.current = id;
+    A.lock = lock !== undefined ? lock : act.getClip().duration / ts;
+    A.lockId = id;
+    return true;
+  }
+  function updateAraBody(dt, speedH, aiming, firing, isReloading) {
+    var A = araBody; if (!A) return;
+    if (A.lock > 0) A.lock = Math.max(0, A.lock - dt);
+    var inp = VA.input || {};
+    A.airT = onGround ? 0 : A.airT + dt;
+    var moving = speedH > 0.6;
+    // Landing: one short crouch before moving on.
+    if (onGround && !A.wasGround && A.actions.jump_land) playAraOnce('jump_land', 0.06, 1.5, 0.26);
+    A.wasGround = onGround;
+    if (A.lock > 0) {
+      // a one-shot clip is still playing
+    } else if (!onGround) {
+      if (P.vel.y > 0.6) setAraAction(A.airT < 0.22 ? 'jump_start' : 'jump_air', 0.1, A.airT < 0.22 ? 1.6 : 1);
+      else setAraAction('fall', 0.12, 1);
+    } else if (isReloading) {
+      if (A.current !== 'rifle_reload') {
+        var rs = A.actions.rifle_reload;
+        var dur = rs ? rs.getClip().duration : 2.2;
+        setAraAction('rifle_reload', 0.12, dur / Math.max(0.3, reloadTotal));
+      }
+    } else if (firing && !moving) {
+      playAraOnce('rifle_fire', 0.05, 1.7, 0.22);
+    } else if (moving) {
+      var side = inp.moveX || 0, fwd = inp.moveY || 0;
+      var want;
+      if (aiming && Math.abs(side) > 0.35 && Math.abs(side) > Math.abs(fwd) * 0.6) want = side > 0 ? 'rifle_strafe_right' : 'rifle_strafe_left';
+      else want = speedH > SPEED * charSpeed * boostMult * 0.86 ? 'rifle_sprint' : 'rifle_run';
+      setAraAction(want, 0.16, 1);
+    } else {
+      setAraAction(aiming ? 'rifle_aim' : 'rifle_idle', 0.18, 1);
+    }
+    A.mixer.update(dt);
+    // Hold the game weapon in the Ara right hand and point it with the aim.
+    if (A.pivot && A.hand) {
+      bodyRoot.updateMatrixWorld(true);
+      A.hand.getWorldPosition(araTmp);
+      bodyRoot.worldToLocal(araTmp);
+      A.pivot.position.set(araTmp.x, araTmp.y - 0.02, araTmp.z - 0.03);
+      A.pivot.rotation.set(clamp(P.pitch, -1.0, 1.0) * 0.9, 0, 0);
+    }
+  }
+  function applyBodyFlinch() {
+    if (hitFlinchT > 0) {
+      var ft = hitFlinchT / 0.25;
+      bodyRoot.rotation.z = Math.sin(ft * Math.PI) * 0.12;
+      bodyRoot.rotation.x = Math.sin(ft * Math.PI) * -0.05;
+    } else {
+      bodyRoot.rotation.z = 0; bodyRoot.rotation.x = 0;
+    }
+  }
+
+  // Standalone recolourable figure for the lobby operator stage - NOT the live
+  // player body. It is built from the same human rig (buildRig) with its own
+  // materials, so building or recolouring it can never affect the player.
   P.buildFigure = function (ch) {
     ch = ch || {};
     var skin = ch.skin || '#e0ac86', hair = ch.hair || '#2b1d14',
       outfit = ch.outfit || '#3f6e55', accent = ch.accent || '#ffd23f';
-    function fm(hex) { return VA.toon ? VA.toon(hex) : new THREE.MeshLambertMaterial({ color: hex }); }
-    function fpart(parent, geo, hex, x, y, z) {
-      var m = new THREE.Mesh(geo, fm(hex));
-      m.position.set(x, y, z);
-      if (VA.addOutline) { try { VA.addOutline(m, OUTLINE); } catch (e) { /* ignore */ } }
-      parent.add(m);
-      return m;
-    }
-    function fbox(parent, w, h, l, hex, x, y, z) { return fpart(parent, new THREE.BoxGeometry(w, h, l), hex, x, y, z); }
-    function fball(parent, r, hex, x, y, z) { return fpart(parent, new THREE.SphereGeometry(r, 12, 9), hex, x, y, z); }
-
-    var root = new THREE.Group();
-    var hips = new THREE.Group();
-    hips.position.y = 0.6;
-    root.add(hips);
-    fbox(hips, 0.38, 0.18, 0.22, outfit, 0, 0, 0);
-
-    var torso = new THREE.Group();
-    torso.position.y = 0.16;
-    hips.add(torso);
-    fbox(torso, 0.42, 0.4, 0.26, outfit, 0, 0.2, 0);
-    fbox(torso, 0.34, 0.09, 0.28, accent, 0, 0.37, 0);
-    fbox(torso, 0.3, 0.3, 0.16, accent, 0, 0.21, 0.18);
-
-    var neck = new THREE.Group();
-    neck.position.set(0, 0.4, 0);
-    torso.add(neck);
-    var head = new THREE.Group();
-    neck.add(head);
-    fball(head, 0.2, skin, 0, 0.19, 0);
-    fbox(head, 0.4, 0.16, 0.4, hair, 0, 0.33, -0.02);
-
-    function arm(sign) {
-      var shoulder = new THREE.Group();
-      shoulder.position.set(sign * 0.26, 0.38, 0);
-      torso.add(shoulder);
-      fball(shoulder, 0.08, outfit, 0, -0.02, 0);
-      var upper = new THREE.Group();
-      shoulder.add(upper);
-      fbox(upper, 0.11, 0.17, 0.11, outfit, 0, -0.09, 0);
-      var elbow = new THREE.Group();
-      elbow.position.set(0, -0.17, 0);
-      upper.add(elbow);
-      fball(elbow, 0.06, skin, 0, 0, 0);
-      var fore = new THREE.Group();
-      elbow.add(fore);
-      fbox(fore, 0.1, 0.16, 0.1, skin, 0, -0.08, 0);
-    }
-    arm(1); arm(-1);
-
-    function leg(sign) {
-      var thigh = new THREE.Group();
-      thigh.position.set(sign * 0.12, -0.06, 0);
-      hips.add(thigh);
-      fball(thigh, 0.09, outfit, 0, -0.02, 0);
-      fbox(thigh, 0.15, 0.24, 0.17, outfit, 0, -0.12, 0);
-      var shin = new THREE.Group();
-      shin.position.set(0, -0.24, 0);
-      thigh.add(shin);
-      fbox(shin, 0.13, 0.22, 0.13, accent, 0, -0.11, 0);
-      fbox(shin, 0.14, 0.1, 0.19, 0x2a2a35, 0, -0.25, 0.02);
-    }
-    leg(1); leg(-1);
-
-    root.traverse(function (o) {
-      o.frustumCulled = false;
-      if (o.isMesh) o.castShadow = false;
-    });
-    return root;
+    function fm(hex, opts) { return heroMat(hex, opts); }
+    var mats = {
+      skin: fm(skin, { rim: 0.6 }), outfit: fm(outfit), accent: fm(accent, { emissive: accent, emissiveIntensity: 0.12 }),
+      hair: fm(hair, { rim: 0.8 }), pants: fm('#232a4a'), boot: fm('#1b1f36'), dark: fm('#14182c', { rim: 0.3 }),
+      cyan: fm('#19d3c5', { emissive: '#19d3c5', emissiveIntensity: 0.45 }), white: fm('#f4f0e6', { rim: 0.2 })
+    };
+    var rig = buildRig(function (key) { return mats[key] || mats.outfit; }, true);
+    rig.root.traverse(function (o) { o.frustumCulled = false; if (o.isMesh) o.castShadow = false; });
+    return rig.root;
   };
+  P.araClothTexture = araClothTexture;
 
   function buildWorldGuns() {
     if (worldGuns.length || !bodyParts.handAnchor) return;
@@ -649,15 +1210,17 @@
       var d = defs[i], hex = 0x3b4a7a;
       var g = new THREE.Group();
       box(g, 0.07, 0.08, d.len * 0.5, hex, 0, 0, -d.len * 0.22);
+      box(g, 0.062, 0.062, d.len * 0.28, 'accent', 0, -0.004, -d.len * 0.5); // handguard in operator accent
       cyl(g, d.barrel, d.len, 0x262a45, 0, 0.01, -d.len * 0.55);
       if (d.stock > 0) box(g, 0.055, 0.07, d.stock, 0x262a45, 0, -0.01, d.stock * 0.5 + 0.08);
+      box(g, 0.05, 0.12, 0.06, 0x19d3c5, 0, -0.085, -d.len * 0.12);           // cyan magazine
       if (d.scope) cyl(g, 0.03, 0.22, 0x2ec4b6, 0, 0.07, -0.1, 10);
       addMuzzle(g, 0.01, -(d.len + 0.08));
       var flash = buildFlash(WEAPONS[i].flashColor);
       g.userData.muzzle.add(flash);
       worldMuzzles.push(g.userData.muzzle);
       worldFlashes.push(flash);
-      g.position.set(0, -0.05, -0.15);
+      g.position.set(0, 0.02, -0.06);
       g.visible = (i === 0);
       g.traverse(function (o) { o.frustumCulled = false; });
       bodyParts.handAnchor.add(g);
@@ -671,9 +1234,11 @@
     var sy = Math.sin(P.yaw), cyw = Math.cos(P.yaw);
     var fx = -sy * cp, fy = sp, fz = -cyw * cp;
     var rx = cyw, rz = -sy;
-    var back = 3.1 - 1.8 * adsK;
-    var right = 0.55 * (1 - 0.55 * adsK);
-    var up = 0.35;
+    // Over-the-right-shoulder framing (reference): hero sits left of centre,
+    // and aiming only pulls in a little so the body never fills the screen.
+    var back = 2.55 - 0.4 * adsK;
+    var right = 0.9 * (1 - 0.25 * adsK);
+    var up = 0.40 + 0.05 * adsK;
     var originX = headX, originY = headY + 0.15, originZ = headZ;
     var desX = headX - fx * back + rx * right;
     var desY = headY - fy * back * 0.35 + up;
@@ -710,47 +1275,107 @@
     }
     var faceAim = aiming || firing || cooldown > 0.05;
     var targetYaw = faceAim ? P.yaw : moveYawSm;
-    bodyRoot.rotation.y = angleLerp(bodyRoot.rotation.y, targetYaw, Math.min(1, dt * 10));
+    // When aiming or firing, turn the torso a little to the right so the rifle
+    // angles toward the crosshair and reads clearly from the over-shoulder camera.
+        // The Ara model turns its whole body to the aim; the old rig added a little extra turn.
+    var aimTurn = araBody ? 0 : (faceAim ? (aiming ? 0.32 : 0.22) : 0);
+
+    bodyRoot.rotation.y = angleLerp(bodyRoot.rotation.y, targetYaw - aimTurn, Math.min(1, dt * 10));
     bodyRoot.position.set(P.pos.x, P.pos.y, P.pos.z);
 
     if (throwAnimT > 0) throwAnimT = Math.max(0, throwAnimT - dt);
     if (hitFlinchT > 0) hitFlinchT = Math.max(0, hitFlinchT - dt);
 
-    var hip = bodyParts;
-    var legSwing = Math.sin(bobPhase) * 0.5 * bobAmp;
-    if (onGround) {
-      hip.legL.rotation.x = legSwing;
-      hip.legR.rotation.x = -legSwing;
-      hip.shinL.rotation.x = Math.max(0, -legSwing) * 0.8;
-      hip.shinR.rotation.x = Math.max(0, legSwing) * 0.8;
-    } else {
-      hip.legL.rotation.x = 0.25; hip.legR.rotation.x = -0.35;
-      hip.shinL.rotation.x = 0.5; hip.shinR.rotation.x = 0.7;
+    if (araBody) {
+      updateAraBody(dt, speedH, aiming, firing, isReloading);
+      applyBodyFlinch();
+      bodyRoot.updateMatrixWorld(true);
+      return;
     }
 
-    hip.head.rotation.x = clamp(P.pitch * 0.5, -0.5, 0.6);
+    var hip = bodyParts;
+    var maxSpd = SPEED * charSpeed * boostMult;
 
-    var aimAmt = aiming ? 1 : 0;
-    var armSwing = Math.sin(bobPhase + Math.PI) * 0.4 * bobAmp * (1 - aimAmt);
-    var tShoulderR = -1.3 * aimAmt + armSwing * 0.3;
-    var tShoulderL = -1.1 * aimAmt - armSwing * 0.3;
+    // ---- human gait state: stride phase, run amount, ground blend, aim blend
+    var runTarget = onGround ? clamp(speedH / (maxSpd * 0.8), 0, 1.15) : 0;
+    runK += (runTarget - runK) * Math.min(1, dt * 9);
+    if (onGround && speedH > 0.25) animPhase += dt * (1.6 + speedH * 1.55);
+    if (animPhase > 1e4) animPhase -= 1e4;
+    groundK += ((onGround ? 1 : 0) - groundK) * Math.min(1, dt * 14);
+    aimK += ((aiming ? 1 : 0) - aimK) * Math.min(1, dt * 10);
+    var landK = clamp(landDip / 0.14, 0, 1);
+    var g = groundK, a = 1 - groundK;
+    var p = animPhase, s = Math.sin(p), cs = Math.cos(p);
+    var stride = runK * (1 - aimK * 0.35);
+
+    // ---- legs: thigh swing, knee flex on the recovery, ankle roll, air tuck,
+    // landing crouch. Knee bends backward (negative X) like a real leg.
+    var A = 0.72 * stride;
+    var thighL = s * A, thighR = -s * A;
+    var kL = -(0.10 + 1.25 * stride * Math.max(0, -Math.sin(p - 0.45)));
+    var kR = -(0.10 + 1.25 * stride * Math.max(0, Math.sin(p - 0.45)));
+    thighL += 0.40 * landK; thighR += 0.40 * landK;
+    kL -= 0.85 * landK; kR -= 0.85 * landK;
+    var climb = clamp(P.vel.y / JUMP_V, -1, 1);
+    var airThighL = 0.55 + 0.25 * climb, airThighR = -0.30 - 0.20 * climb;
+    var airKneeL = -0.95 - 0.25 * climb, airKneeR = -0.55;
+    hip.legL.rotation.x = thighL * g + airThighL * a;
+    hip.legR.rotation.x = thighR * g + airThighR * a;
+    hip.shinL.rotation.x = kL * g + airKneeL * a;
+    hip.shinR.rotation.x = kR * g + airKneeR * a;
+    hip.footL.rotation.x = clamp(-kL * 0.35 - thighL * 0.15, -0.3, 0.55) * g + 0.35 * a;
+    hip.footR.rotation.x = clamp(-kR * 0.35 - thighR * 0.15, -0.3, 0.55) * g - 0.25 * a;
+    hip.legL.rotation.z = -0.035; hip.legR.rotation.z = 0.035;
+
+    // ---- pelvis: double bounce, weight shift over the stance leg, hip twist
+    var breathe = Math.sin(T * 1.7) * 0.004;
+    hip.hips.position.y = 0.94 - 0.030 * stride * Math.cos(p * 2) * g + breathe - 0.085 * landK;
+    hip.hips.position.x = 0.030 * stride * cs * g;
+    hip.hips.rotation.y = -0.11 * stride * s * g;
+    hip.hips.rotation.z = 0.045 * stride * s * g + Math.sin(T * 0.8) * 0.012 * (1 - clamp(runK, 0, 1));
+    hip.hips.rotation.x = 0.04 * stride * g;
+
+    // ---- torso: forward lean, counter-twist against the hips, breathing
+    var lean = 0.10 * stride * g + 0.22 * landK - clamp(P.pitch, -0.5, 0.5) * 0.12 + 0.04;
+    hip.torso.rotation.x = -lean;
+    hip.torso.rotation.y = 0.16 * stride * s * g * (1 - aimK * 0.5);
+    hip.torso.rotation.z = -0.035 * stride * s * g + Math.sin(T * 1.7) * 0.006;
+    hip.torso.position.y = 0.05 + Math.sin(T * 1.7) * 0.004;
+
+    // ---- head: keeps the eyes on the aim pitch and stays steady over the gait
+    if (hip.head) {
+      hip.head.rotation.x = clamp(P.pitch * 0.5, -0.45, 0.55) + lean * 0.8;
+      hip.head.rotation.y = -hip.torso.rotation.y * 0.7;
+      hip.head.rotation.z = 0;
+    }
+
+    // ---- arms: two-handed rifle hold with a small gait sway. Positive X
+    // raises the arm forward (-Z is the model's front); Z pulls the hands in.
+    var aimAmt = aimK;
+    var armSwing = Math.sin(p + Math.PI) * 0.05 * stride * (1 - aimAmt);
+    var tShoulderR = (0.55 + 0.15 * aimAmt) + armSwing;
+    var tShoulderL = (0.60 + 0.15 * aimAmt) - armSwing;
+    var tShoulderRZ = -(0.25 + 0.06 * aimAmt);
+    var tShoulderLZ = (0.75 + 0.06 * aimAmt);
     if (throwAnimT > 0) {
       var q = 1 - throwAnimT / 0.45;
-      tShoulderR = -2.2 + Math.sin(q * Math.PI) * 1.6;
+      tShoulderR = -0.6 + Math.sin(q * Math.PI) * 2.8;
     }
-    hip.armR.rotation.x += (tShoulderR - hip.armR.rotation.x) * Math.min(1, dt * 10);
-    hip.armL.rotation.x += (tShoulderL - hip.armL.rotation.x) * Math.min(1, dt * 10);
-    hip.elbowR.rotation.x = -0.9 * aimAmt - (isReloading ? 0.5 : 0);
-    hip.elbowL.rotation.x = -1.0 * aimAmt - (isReloading ? Math.sin(reloadAnim * Math.PI) * 0.6 : 0);
-
-    if (hitFlinchT > 0) {
-      var ft = hitFlinchT / 0.25;
-      bodyRoot.rotation.z = Math.sin(ft * Math.PI) * 0.12;
-      bodyRoot.rotation.x = Math.sin(ft * Math.PI) * -0.05;
-    } else {
-      bodyRoot.rotation.z = 0; bodyRoot.rotation.x = 0;
+    var armK = Math.min(1, dt * 10);
+    hip.armR.rotation.x += (tShoulderR - hip.armR.rotation.x) * armK;
+    hip.armL.rotation.x += (tShoulderL - hip.armL.rotation.x) * armK;
+    hip.armR.rotation.z += (tShoulderRZ - hip.armR.rotation.z) * armK;
+    hip.armL.rotation.z += (tShoulderLZ - hip.armL.rotation.z) * armK;
+    hip.elbowR.rotation.x = (0.95 + 0.15 * aimAmt) + (isReloading ? 0.5 : 0);
+    hip.elbowL.rotation.x = (1.05 + 0.15 * aimAmt) + (isReloading ? Math.sin(reloadAnim * Math.PI) * 0.6 : 0);
+    // Keep the rifle level: cancel the arm and torso pitch on the gun group,
+    // then let it follow the camera pitch a little so it points at the aim.
+    var gunPitch = -(hip.armR.rotation.x + hip.elbowR.rotation.x + hip.torso.rotation.x) + clamp(P.pitch, -0.6, 0.6) * 0.55;
+    for (var wg = 0; wg < worldGuns.length; wg++) {
+      worldGuns[wg].rotation.x = gunPitch;
     }
 
+    applyBodyFlinch();
     bodyRoot.updateMatrixWorld(true);
   }
 
@@ -1143,6 +1768,8 @@
         for (var k = 0; k < worldFlashes.length; k++) worldFlashes[k].visible = false;
         emitScope(false);
         clearGrenades();
+        if (petRoot) petRoot.visible = false;
+        if (petBeam) petBeam.visible = false;
         restoreFov(); // Player.update no longer runs after game over, so the menu camera would keep the zoomed fov
         if (bodyRoot && bodyRoot.visible) {
           // leave the fallen body visible as a backdrop until the next round starts
@@ -1176,6 +1803,7 @@
     buildTracers();
     buildGrenades();
     buildBody();
+    buildPet();
     buildWorldGuns();
     applyViewSetting();
     vm.visible = (P.view === 'first');
@@ -1197,6 +1825,8 @@
     killHeal = Math.max(0, +ch.killHeal || 0);
     P.maxHealth = maxHP;
     applyCharacterColors(ch);
+    applyPetColor(ch);
+    ensureAraBody(ch);
 
     var s = VA.SPAWN || { x: 0, y: 0, z: 8 };
     P.pos.set(s.x, s.y, s.z);
@@ -1211,6 +1841,7 @@
     cur = 0; P.weaponIndex = 0;
     cooldown = 0; bloom = 0; reloading = false; reloadTimer = 0; autoReload = false;
     jumpBuf = 0; landDip = 0; bobPhase = 0; bobAmp = 0; roll = 0;
+    animPhase = 0; runK = 0; groundK = 1; aimK = 0;
     recoilP = recoilY = kickZ = kickRot = shake = 0;
     swayX = swayY = swayRY = swayRX = 0;
     swapping = true; swapT = 0.5; swapSwitched = true; swapTarget = 0; // raise on spawn
@@ -1223,6 +1854,14 @@
     clearGrenades();
     moveYawSet = false; moveYawSm = P.yaw;
     throwAnimT = 0; hitFlinchT = 0; tpsInited = false;
+    if (petRoot) {
+      petStacks = 0; petSpin = 0; petPets = 0;
+      petCd = 1.5;
+      petPos.set(s.x + 1.5, s.y + 1.2, s.z - 1.1);
+      petRoot.position.copy(petPos);
+      petRoot.rotation.set(0, P.yaw, 0);
+    }
+    if (petBeam) { petBeam.visible = false; petBeamLife = 0; }
     applyViewSetting();
     if (bodyRoot) {
       bodyRoot.rotation.set(0, P.yaw, 0);
@@ -1581,6 +2220,7 @@
         fovTouched = false;
       }
       updateGrenades(dt); // let airborne effects finish
+      updatePet(dt);
       return;
     }
     vm.visible = !scoped;
@@ -1592,6 +2232,7 @@
     P.yaw -= ldx * ls;
     P.pitch = clamp(P.pitch - (invertY ? -ldy : ldy) * ls, -PITCH_MAX, PITCH_MAX);
     updateEffects(dt);
+    updatePet(dt);
     if (P.yaw > Math.PI * 4 || P.yaw < -Math.PI * 4) P.yaw = P.yaw % (Math.PI * 2);
 
     // ---- edge flags
@@ -1874,6 +2515,8 @@
     for (var j = 0; j < flashes.length; j++) flashes[j].visible = false;
     for (var k = 0; k < worldFlashes.length; k++) worldFlashes[k].visible = false;
     if (bodyRoot) bodyRoot.visible = false;
+    if (petRoot) petRoot.visible = false;
+    if (petBeam) petBeam.visible = false;
     setWorldGunVisible(false);
     emitScope(false);
     clearGrenades();

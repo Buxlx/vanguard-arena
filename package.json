@@ -1,0 +1,13 @@
+{
+  "name": "vanguard-arena",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Vanguard Arena static game plus server-side camelRun agent integration",
+  "scripts": {
+    "camelrun:agent": "node --env-file-if-exists=.env.local scripts/camelrun-agent.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.22.0"
+  }
+}

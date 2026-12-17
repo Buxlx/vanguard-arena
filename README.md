@@ -50,3 +50,23 @@ it (no 3D tooling or Unreal Engine installation was available to build it
 with), and none of its code has been compiled or tested. See
 `unreal/VanguardArena/DESIGN_NOTES.md` for the full, specific list of what
 works, what's unverified, and what's genuinely missing before it would run.
+
+## Server-side camelRun agent
+
+`scripts/camelrun-agent.mjs` is a server-side Node script that uses the Claude
+Managed Agents-compatible camelRun API (beta `managed-agents-2026-04-01` via
+`@anthropic-ai/sdk`, base URL `https://run.camelai.com/anthropic`). It creates
+a cloud environment, an agent and a session, sends a user message, requires an
+`agent.message` and a clean `end_turn` idle (no `session.error`), then sends a
+follow-up in the same session and checks the agent recalls the codeword from
+the first turn.
+
+Set `CAMELRUN_API_KEY` to a camelRun tenant key (`cr_live_...`, see
+`.env.example`), for example in a git-ignored `.env.local`. The agent uses
+`claude-sonnet-5-5` by default; set `CAMELRUN_AGENT_MODEL` to another camelRun
+model id if your plan covers a different model. Then run the script with the
+project's dependencies installed:
+
+```
+npm run camelrun:agent
+```

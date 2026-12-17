@@ -21,8 +21,8 @@
     // brighter low step than before: a harsh near-black shadow band was muddying
     // every lit character/floor surface and fighting the bright toon palette.
     // lighting is linear and the output is sRGB-encoded.
-    var data = new Uint8Array([96, 182, 255]);
-    gradientMap = new THREE.DataTexture(data, 3, 1, THREE.LuminanceFormat, THREE.UnsignedByteType);
+    var data = new Uint8Array([72, 130, 184, 232]);
+    gradientMap = new THREE.DataTexture(data, 4, 1, THREE.LuminanceFormat, THREE.UnsignedByteType);
     gradientMap.minFilter = THREE.NearestFilter;
     gradientMap.magFilter = THREE.NearestFilter;
     gradientMap.generateMipmaps = false;
@@ -229,7 +229,7 @@
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     if (rx) t.repeat.set(rx, ry || rx);
     if (srgb) t.encoding = THREE.sRGBEncoding;
-    t.anisotropy = Math.min(isTouch ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
+    t.anisotropy = Math.min(isTouch ? 4 : 16, renderer.capabilities.getMaxAnisotropy());
     return t;
   }
   function mkCanvas(w, h) { var c = document.createElement('canvas'); c.width = w; c.height = h || w; return c; }
@@ -261,14 +261,19 @@
   }
 
   function makeFloorTexture() {
+    // Glossy periwinkle arena tiles (reference: light blue-lavender floor with
+    // visible panel seams and soft sheen).
     var c = mkCanvas(256), g = c.getContext('2d');
-    g.fillStyle = '#e4f1f4'; g.fillRect(0, 0, 256, 256);
-    g.fillStyle = '#d3e7ee'; g.fillRect(0, 0, 128, 128); g.fillRect(128, 128, 128, 128);
-    g.strokeStyle = '#8fbdd0'; g.lineWidth = 4;
+    g.fillStyle = '#8ea2f4'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#9bafff'; g.fillRect(0, 0, 128, 128); g.fillRect(128, 128, 128, 128);
+    var sheen = g.createLinearGradient(0, 0, 256, 256);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.16)'); sheen.addColorStop(0.5, 'rgba(255,255,255,0)'); sheen.addColorStop(1, 'rgba(255,255,255,0.10)');
+    g.fillStyle = sheen; g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = '#6a7ce6'; g.lineWidth = 5;
     g.strokeRect(2, 2, 252, 252);
-    g.strokeStyle = 'rgba(143,189,208,0.45)'; g.lineWidth = 2;
+    g.strokeStyle = 'rgba(255,255,255,0.38)'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(128, 0); g.lineTo(128, 256); g.moveTo(0, 128); g.lineTo(256, 128); g.stroke();
-    grain(g, 256, 8);
+    grain(g, 256, 6);
     return tex(c, true, 20, 20);
   }
 
@@ -481,7 +486,7 @@
 
   // ------------------------------------------------------------------ sky
   var PAL = {
-    toon: { top: 0x1d78ff, mid: 0x62c2ff, hor: 0xcdeeff, bot: 0xffe9cf },
+    toon: { top: 0x1668ff, mid: 0x4aa8ff, hor: 0xb8e2ff, bot: 0xffe9cf },
     real: { top: 0x3b78c2, mid: 0x8cbae4, hor: 0xc9dcec, bot: 0xe4d9c8 }
   };
   var cloudGroup = null;
@@ -581,12 +586,33 @@
     buildClouds();
   }
 
+  // Big arena billboard: navy panel, cyan frame, white VANGUARD over cyan ARENA.
+  function makeBigSign() {
+    var c = mkCanvas(1024, 256), g = c.getContext('2d');
+    g.fillStyle = '#1a1f72'; g.fillRect(0, 0, 1024, 256);
+    g.strokeStyle = '#19d3c5'; g.lineWidth = 12; g.strokeRect(10, 10, 1004, 236);
+    g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = 3; g.strokeRect(26, 26, 972, 204);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#ffffff';
+    g.font = '900 104px Rajdhani, Arial, sans-serif';
+    g.fillText('VANGUARD', 512, 92);
+    g.fillStyle = '#35e0ff';
+    g.font = '900 92px Rajdhani, Arial, sans-serif';
+    g.fillText('ARENA', 512, 190);
+    var t = new THREE.CanvasTexture(c);
+    t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+
   function buildArena() {
     var cols = VA.colliders;
     cols.length = 0;
     unitBox = new THREE.BoxGeometry(1, 1, 1);
 
-    var CORAL = 0xff6b5e, TEAL = 0x25c9b4, YEL = 0xffc93c, VIO = 0x8a5cff, SKY = 0x4db8ff, MINT = 0x7be0a4, PINK = 0xff7fb3, CREAM = 0xfff0d6;
+    // Vivid toy-box palette from the reference art: saturated crates and
+    // platforms against deep blue-violet architecture with cyan neon.
+    var CORAL = 0xff6b4a, TEAL = 0x18c8c0, YEL = 0xffc42e, VIO = 0x6a4cff, SKY = 0x3d7bff, MINT = 0x4fd97a, PINK = 0xff5fa2, CREAM = 0xfff0d6;
+    var WALL_BLUE = 0x3b46b8, WALL_VIO = 0x4a3fb8, NEON = 0x19d3c5;
 
     // floor
     var floorMat;
@@ -606,7 +632,7 @@
     if (isReal()) {
       apronMat = new THREE.MeshStandardMaterial({ map: makeGroundTexture(), roughness: 1, metalness: 0, envMapIntensity: 0.3 });
       if (envTex) apronMat.envMap = envTex;
-    } else apronMat = mat(0x8fe0a0);
+    } else apronMat = mat(0x3fae6a);
     var apron = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), apronMat);
     apron.rotation.x = -Math.PI / 2;
     apron.position.y = -0.05;
@@ -622,14 +648,57 @@
     pad2.position.set(VA.SPAWN.x, 0.015, VA.SPAWN.z);
     scene.add(pad2);
 
-    // perimeter walls (6 high, 2 thick, inner face at +-40)
-    solid(0, -41, 88, 6, 2, SKY, 0, 0.08);
-    solid(0, 41, 88, 6, 2, SKY, 0, 0.08);
-    solid(-41, 0, 2, 6, 80, TEAL, 0, 0.08);
-    solid(41, 0, 2, 6, 80, TEAL, 0, 0.08);
+    // perimeter walls (6 high, 2 thick, inner face at +-40) - deep blue-violet
+    solid(0, -41, 88, 6, 2, WALL_BLUE, 0, 0.08);
+    solid(0, 41, 88, 6, 2, WALL_BLUE, 0, 0.08);
+    solid(-41, 0, 2, 6, 80, WALL_VIO, 0, 0.08);
+    solid(41, 0, 2, 6, 80, WALL_VIO, 0, 0.08);
+
+    // glowing cyan neon strips along the inner wall faces (reference: bright
+    // light bars running around the arena) with soft additive glow sprites.
+    function neon(cx, cy, cz, w, h, d, hex) {
+      var m = new THREE.Mesh(unitBox, basicMat(hex === undefined ? NEON : hex));
+      m.scale.set(w, h, d);
+      m.position.set(cx, cy, cz);
+      scene.add(m);
+      return m;
+    }
+    neon(0, 4.9, -39.86, 78, 0.22, 0.12);
+    neon(0, 4.9, 39.86, 78, 0.22, 0.12);
+    neon(-39.86, 4.9, 0, 0.12, 0.22, 78);
+    neon(39.86, 4.9, 0, 0.12, 0.22, 78);
+    neon(0, 0.9, -39.86, 78, 0.12, 0.1);
+    neon(0, 0.9, 39.86, 78, 0.12, 0.1);
+    neon(-39.86, 0.9, 0, 0.1, 0.12, 78);
+    neon(39.86, 0.9, 0, 0.1, 0.12, 78);
+    for (var gi = -36; gi <= 36; gi += 9) {
+      glowSprite(gi, 4.9, -39.6, NEON, 2.6);
+      glowSprite(gi, 4.9, 39.6, NEON, 2.6);
+      glowSprite(-39.6, 4.9, gi, NEON, 2.6);
+      glowSprite(39.6, 4.9, gi, NEON, 2.6);
+    }
+
+    // Big VANGUARD ARENA billboard on the back wall (and one on each side wall).
+    var signTex = makeBigSign();
+    var signMat = new THREE.MeshBasicMaterial({ map: signTex });
+    signMat.toneMapped = false;
+    var signBack = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.5), signMat);
+    signBack.position.set(-30.5, 3.5, -39.8);
+    scene.add(signBack);
+    var signL = new THREE.Mesh(new THREE.PlaneGeometry(13, 3.25), signMat);
+    signL.position.set(-39.8, 3.5, -24); signL.rotation.y = Math.PI / 2;
+    scene.add(signL);
+    var signR = new THREE.Mesh(new THREE.PlaneGeometry(13, 3.25), signMat);
+    signR.position.set(39.8, 3.5, -24); signR.rotation.y = -Math.PI / 2;
+    scene.add(signR);
 
     // central tower with stair blocks (each step 1.2 high, jumpable)
     solid(0, -16, 9, 3.6, 9, VIO);
+    neon(0, 3.45, -11.44, 9.2, 0.16, 0.14);
+    neon(0, 3.45, -20.56, 9.2, 0.16, 0.14);
+    neon(-4.56, 3.45, -16, 0.14, 0.16, 9.2);
+    neon(4.56, 3.45, -16, 0.14, 0.16, 9.2);
+    neon(0, 1.2, -11.44, 9.2, 0.12, 0.12, 0xffd23f);
     solid(0, -10.5, 5, 2.4, 2, PINK);
     solid(0, -8.5, 5, 1.2, 2, YEL);
     solid(-2, -19.8, 4, 1.0, 0.6, CORAL, 3.6);
@@ -651,11 +720,15 @@
     solid(30, -20, 2.4, 2.4, 2.4, TEAL);
     solid(0, 26, 2.2, 2.2, 2.2, PINK);
 
-    // tall pillars
+    // tall pillars with a vertical neon strip on the front face
     solid(-16, 14, 1.8, 6, 1.8, VIO);
     solid(16, 14, 1.8, 6, 1.8, CORAL);
     solid(-16, -26, 1.8, 6, 1.8, TEAL);
     solid(16, -26, 1.8, 6, 1.8, YEL);
+    neon(-16, 3.2, 13.06, 0.3, 4.6, 0.1);
+    neon(16, 3.2, 13.06, 0.3, 4.6, 0.1);
+    neon(-16, 3.2, -25.06, 0.3, 4.6, 0.1);
+    neon(16, 3.2, -25.06, 0.3, 4.6, 0.1);
 
     // low cover walls
     solid(-7, 0.5, 6, 1.3, 0.9, YEL);
@@ -672,28 +745,52 @@
     solid(-32, 6, 3, 3, 3, MINT);
   }
 
+  // Beyond the walls: stylised blue/violet towers with glowing bands and
+  // masts, plus round green trees - the reference art's skyline.
   function buildScenery() {
-    var coneGeo = new THREE.ConeGeometry(1, 1, 7);
     var real = isReal();
-    var cols = real ? [0x6f9a78, 0x628f86, 0x7fa58c, 0x7a98c4] : [0x62dc8e, 0x3fd0b4, 0x8ae6aa, 0x6aa9ff];
-    var hazeC = new THREE.Color(PAL[real ? 'real' : 'toon'].hor);
-    var i, m, c;
-    function ring(count, r0, rStep, hMul, haze) {
-      for (i = 0; i < count; i++) {
-        var a = (i / count) * Math.PI * 2 + (i % 3) * 0.07;
-        var r = r0 + (i % 4) * rStep;
-        var h = (12 + ((i * 7) % 5) * 5) * hMul;
-        var w = (14 + ((i * 5) % 4) * 4) * hMul;
-        var base = cols[i % cols.length];
-        if (real) { c = new THREE.Color(base).lerp(hazeC, haze); base = c.getHex(); }
-        m = new THREE.Mesh(coneGeo, mat(base));
-        m.scale.set(w, h, w);
-        m.position.set(Math.cos(a) * r, h / 2 - 0.5, Math.sin(a) * r);
-        scene.add(m);
-      }
+    var i, a, r, h, w;
+    var towerCols = real ? [0x4a5a8a, 0x5a4a8a, 0x3f5a7a] : [0x3b46c8, 0x5a3fd0, 0x2f3aa8, 0x4a3fb8];
+    var glowCols = [0x19d3c5, 0x19d3c5, 0xffd23f, 0x8a5cff];
+    for (i = 0; i < 16; i++) {
+      a = (i / 16) * Math.PI * 2 + 0.18;
+      r = 62 + (i % 4) * 9;
+      h = 18 + ((i * 7) % 5) * 6;
+      w = 7 + ((i * 3) % 3) * 2;
+      var grp = new THREE.Group();
+      grp.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+      grp.rotation.y = -a;
+      var base = new THREE.Mesh(unitBox, mat(towerCols[i % towerCols.length]));
+      base.scale.set(w, h, w); base.position.y = h / 2;
+      grp.add(base);
+      var cap = new THREE.Mesh(unitBox, mat(lighten(towerCols[i % towerCols.length], 0.22)));
+      cap.scale.set(w * 1.18, 1.2, w * 1.18); cap.position.y = h + 0.6;
+      grp.add(cap);
+      var band = new THREE.Mesh(unitBox, basicMat(glowCols[i % glowCols.length]));
+      band.scale.set(w * 1.04, 0.55, w * 1.04); band.position.y = h - 2.4;
+      grp.add(band);
+      var mast = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 6, 6), mat(0x2a2f6a));
+      mast.position.y = h + 4;
+      grp.add(mast);
+      scene.add(grp);
+      glowSprite(Math.cos(a) * r, h + 7.2, Math.sin(a) * r, glowCols[i % glowCols.length], 4.5);
     }
-    ring(18, 75, 8, 1, 0.12);
-    if (real) ring(12, 135, 10, 1.7, 0.5); // far layer fades into the depth haze
+    var leafCols = real ? [0x4f7a55, 0x5a8a5f] : [0x2fbf5e, 0x3fd06e, 0x25a86a];
+    for (i = 0; i < 22; i++) {
+      a = (i / 22) * Math.PI * 2 + 0.31;
+      r = 47 + (i % 3) * 4;
+      var tx = Math.cos(a) * r, tz = Math.sin(a) * r;
+      var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 2.6, 6), mat(0x7a5230));
+      trunk.position.set(tx, 1.3, tz);
+      scene.add(trunk);
+      var lc = leafCols[i % leafCols.length];
+      var l1 = new THREE.Mesh(new THREE.IcosahedronGeometry(2.0, 0), mat(lc));
+      l1.position.set(tx, 4.0, tz); l1.scale.set(1, 1.1, 1);
+      scene.add(l1);
+      var l2 = new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 0), mat(lighten(lc, 0.12)));
+      l2.position.set(tx + 0.9, 5.2, tz - 0.4);
+      scene.add(l2);
+    }
   }
 
   function buildPops() {
@@ -1064,6 +1161,134 @@
     }
   }
 
+  // ------------------------------------------------------------ sky mood + fireworks
+  var MOOD = {
+    normal: { top: 0x1668ff, mid: 0x4aa8ff, hor: 0xb8e2ff, bot: 0xffe9cf, fog: 0xb8e2ff },
+    real:   { top: 0x3b78c2, mid: 0x8cbae4, hor: 0xc9dcec, bot: 0xe4d9c8, fog: 0xc9dcec },
+    boss:   { top: 0x240a3a, mid: 0x6a1240, hor: 0xff5a3c, bot: 0xffb066, fog: 0xf07a58 }
+  };
+  var moodTarget = 0, moodK = 0, moodApplied = -1;
+  var moodA = new THREE.Color(), moodB = new THREE.Color();
+  World.setMood = function (name) { moodTarget = name === 'boss' ? 1 : 0; };
+  function mixCol(out, baseHex, bossHex, k, linear) {
+    out.setHex(baseHex);
+    if (linear) out.convertSRGBToLinear();
+    moodB.setHex(bossHex);
+    if (linear) moodB.convertSRGBToLinear();
+    out.lerp(moodB, k);
+  }
+  function updateMood(dt) {
+    if (!sky || !sky.material || !sky.material.uniforms) return;
+    if (moodK !== moodTarget) {
+      var d = moodTarget - moodK, step = dt * 0.9;
+      moodK += d > 0 ? Math.min(d, step) : -Math.min(-d, step);
+    }
+    if (moodApplied === moodK) return;
+    moodApplied = moodK;
+    var base = isReal() ? MOOD.real : MOOD.normal, boss = MOOD.boss, u = sky.material.uniforms;
+    mixCol(moodA, base.top, boss.top, moodK, true); u.top.value.copy(moodA);
+    mixCol(moodA, base.mid, boss.mid, moodK, true); u.mid.value.copy(moodA);
+    mixCol(moodA, base.hor, boss.hor, moodK, true); u.hor.value.copy(moodA);
+    mixCol(moodA, base.bot, boss.bot, moodK, true); u.bot.value.copy(moodA);
+    if (scene.fog) mixCol(scene.fog.color, base.fog, boss.fog, moodK, false);
+  }
+
+  var fwPool = [], fwCursor = 0, fwQueue = [];
+  var FW_COLS = [0xffd23f, 0x19d3c5, 0xff5d5d, 0x8a5cff, 0x4fd97a];
+  function buildFireworks() {
+    for (var i = 0; i < 112; i++) {
+      var sm = new THREE.SpriteMaterial({ map: getGlowTex(), color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, opacity: 0 });
+      sm.toneMapped = false;
+      var sp = new THREE.Sprite(sm);
+      sp.visible = false;
+      sp.frustumCulled = false;
+      sp.renderOrder = 3;
+      sp.userData = { life: 0, max: 1, vx: 0, vy: 0, vz: 0 };
+      scene.add(sp);
+      fwPool.push(sp);
+    }
+  }
+  World.fireworks = function (x, y, z, hex) {
+    if (!fwPool.length) return;
+    var hx = hex === undefined ? FW_COLS[(Math.random() * FW_COLS.length) | 0] : hex;
+    for (var i = 0; i < 20; i++) {
+      var sp = fwPool[fwCursor];
+      fwCursor = (fwCursor + 1) % fwPool.length;
+      var u = sp.userData;
+      var a = Math.random() * Math.PI * 2, elev = Math.random() * Math.PI - Math.PI / 2;
+      var s = 4.5 + Math.random() * 5.0;
+      u.vx = Math.cos(a) * Math.cos(elev) * s;
+      u.vy = Math.sin(elev) * s + 1.5;
+      u.vz = Math.sin(a) * Math.cos(elev) * s;
+      u.max = u.life = 0.9 + Math.random() * 0.6;
+      sp.material.color.setHex(hx).convertSRGBToLinear();
+      sp.material.opacity = 1;
+      sp.position.set(x, y, z);
+      var sz = 1.5 + Math.random() * 1.1;
+      sp.scale.set(sz, sz, 1);
+      sp.visible = true;
+    }
+  };
+  // Expanding ring on the floor each time a new wave starts.
+  var waveRing = null, waveRingMat = null, waveRingT = -1;
+  function buildWaveRing() {
+    waveRingMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    waveRingMat.toneMapped = false;
+    waveRing = new THREE.Mesh(new THREE.RingGeometry(0.965, 1, 72), waveRingMat);
+    waveRing.rotation.x = -Math.PI / 2;
+    waveRing.position.set(0, 0.06, 0);
+    waveRing.visible = false;
+    waveRing.renderOrder = 2;
+    waveRing.frustumCulled = false;
+    scene.add(waveRing);
+  }
+  function startWaveRing(n) {
+    if (!waveRing) return;
+    waveRingMat.color.setHex(FW_COLS[(n * 2) % FW_COLS.length]).convertSRGBToLinear();
+    waveRingT = 0;
+    waveRing.visible = true;
+  }
+  function updateWaveRing(dt) {
+    if (!waveRing || waveRingT < 0) return;
+    waveRingT += dt / 1.15;
+    if (waveRingT >= 1) { waveRingT = -1; waveRing.visible = false; return; }
+    var t = waveRingT, sc = 2 + t * 44;
+    waveRing.scale.set(sc, sc, 1);
+    waveRingMat.opacity = (1 - t) * (1 - t) * 0.85;
+  }
+  function waveShow(n) {
+    startWaveRing(n);
+    if (VA.settings && VA.settings.quality === 'low') return;
+    var c1 = FW_COLS[(n * 2) % FW_COLS.length], c2 = FW_COLS[(n * 2 + 1) % FW_COLS.length];
+    for (var i = 0; i < 4; i++) {
+      fwQueue.push({
+        t: 0.15 + i * 0.28,
+        x: (Math.random() - 0.5) * 46,
+        y: 12 + Math.random() * 8,
+        z: (Math.random() - 0.5) * 46,
+        hex: i % 2 ? c2 : c1
+      });
+    }
+  }
+  function updateFireworks(dt) {
+    var i;
+    for (i = fwQueue.length - 1; i >= 0; i--) {
+      var q = fwQueue[i];
+      q.t -= dt;
+      if (q.t <= 0) { fwQueue.splice(i, 1); World.fireworks(q.x, q.y, q.z, q.hex); }
+    }
+    for (i = 0; i < fwPool.length; i++) {
+      var sp = fwPool[i];
+      if (!sp.visible) continue;
+      var u = sp.userData;
+      u.life -= dt;
+      if (u.life <= 0) { sp.visible = false; continue; }
+      u.vy -= 5.5 * dt;
+      sp.position.x += u.vx * dt; sp.position.y += u.vy * dt; sp.position.z += u.vz * dt;
+      sp.material.opacity = Math.min(1, u.life / u.max * 1.8);
+    }
+  }
+
   // -------------------------------------------------------------- settings
   var isTouch = false;
   var appliedQuality = null, appliedShadows = null, appliedMapSize = 0;
@@ -1089,8 +1314,8 @@
     if (q !== appliedQuality) {
       var pr, shadows, ms, fn, ff;
       if (q === 'low') { pr = 1; shadows = false; ms = 1024; fn = 30; ff = 110; }
-      else if (q === 'medium') { pr = Math.min(dpr, 1.5); shadows = true; ms = 1024; fn = 40; ff = 150; }
-      else { pr = Math.min(dpr, 2); shadows = true; ms = isTouch ? 1024 : 2048; fn = 50; ff = 190; }
+      else if (q === 'medium') { pr = Math.min(dpr, 1.5); shadows = true; ms = 2048; fn = 40; ff = 150; }
+      else { pr = Math.min(dpr, 3); shadows = true; ms = isTouch ? 1024 : 4096; fn = 55; ff = 260; }
       appliedQuality = q;
       renderer.setPixelRatio(pr);
       renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1142,11 +1367,13 @@
     var real = STYLE === 'real';
     World.style = STYLE;
     renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputEncoding = THREE.sRGBEncoding;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = real ? 1.0 : 1.32; // toon: noticeably brighter so colours stay punchy
+    // Toon style: no filmic tone mapping, so the saturated palette renders as
+    // authored (ACES + high exposure was washing every colour out to pastel).
+    renderer.toneMapping = real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     VA.renderer = renderer;
@@ -1154,7 +1381,7 @@
     scene = VA.scene = new THREE.Scene();
     var pal = PAL[real ? 'real' : 'toon'];
     // fog is applied after tone mapping/encoding, so it takes the display colour = sky horizon
-    scene.fog = new THREE.Fog(pal.hor, 50, 190);
+    scene.fog = new THREE.Fog(pal.hor, 55, 260);
     camera = VA.camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.05, 300);
     camera.position.set(0, 9, 30);
     camera.lookAt(0, 2, 0);
@@ -1162,12 +1389,12 @@
     if (real) buildEnvironment();
 
     // lights: warm sun + cool hemisphere (+ soft rim in toon)
-    var hemi = real ? new THREE.HemisphereLight(0xb8d4ff, 0x8d7e6a, 0.5) : new THREE.HemisphereLight(0xcfeaff, 0xf2d9b8, 1.05);
+    var hemi = real ? new THREE.HemisphereLight(0xb8d4ff, 0x8d7e6a, 0.5) : new THREE.HemisphereLight(0xe4f2ff, 0xffe8c8, 0.72);
     scene.add(hemi);
-    sun = new THREE.DirectionalLight(real ? 0xffe2b5 : 0xfff1d6, real ? 1.7 : 1.25);
+    sun = new THREE.DirectionalLight(real ? 0xffe2b5 : 0xfff6e0, real ? 1.7 : 0.62);
     sun.position.set(30, 50, 20);
     sun.castShadow = true;
-    var ms = isTouch ? 1024 : 2048;
+    var ms = isTouch ? 1024 : 4096;
     sun.shadow.mapSize.set(ms, ms);
     var sc = sun.shadow.camera;
     sc.left = -52; sc.right = 52; sc.top = 52; sc.bottom = -52; sc.near = 10; sc.far = 130;
@@ -1177,7 +1404,7 @@
     scene.add(sun);
     scene.add(sun.target);
     if (!real) {
-      var rim = new THREE.DirectionalLight(0xbfe0ff, 0.38);
+      var rim = new THREE.DirectionalLight(0xbfe0ff, 0.16);
       rim.position.set(-30, 22, -34);
       scene.add(rim);
     }
@@ -1189,25 +1416,23 @@
     buildDressing();
     buildAtmosphere();
     buildDecalPool();
-
-    // Optional bloom for the toon style only - purely cosmetic, and guarded so a
-    // missing or incompatible postprocessing script (offline, a blocked CDN, a
-    // script load order problem) just leaves composer/bloomPass null and
-    // render() falls back to the plain renderer.render() call it always used
-    // before this existed.
-    if (!real && THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass) {
-      try {
-        composer = new THREE.EffectComposer(renderer);
-        composer.addPass(new THREE.RenderPass(scene, camera));
-        bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.45, 0.6, 0.82);
-        composer.addPass(bloomPass);
-      } catch (e) {
-        composer = null; bloomPass = null;
-        if (window.console) console.error('bloom setup', e);
-      }
-    } else {
-      composer = null; bloomPass = null;
+    buildFireworks();
+    buildWaveRing();
+    if (VA.bus && VA.bus.on) {
+      VA.bus.on('wave', function (n) {
+        World.setMood((n % 5 === 0 || (VA.profile && VA.profile.mode === 'bossrush')) ? 'boss' : 'normal');
+        waveShow(n);
+      });
+      VA.bus.on('start', function () { World.setMood('normal'); });
+      VA.bus.on('gameover', function () { World.setMood('normal'); });
     }
+
+    // Bloom composer is disabled on purpose. In three r128 the EffectComposer
+    // renders into a linear render target and the final copy pass writes it to
+    // the screen without sRGB encoding, which washed the whole frame out to
+    // near-white. The plain renderer.render() path below keeps the bright toon
+    // palette correct. (Glow is done with additive sprites instead.)
+    composer = null; bloomPass = null;
 
     appliedQuality = null; appliedShadows = true; appliedMapSize = ms;
     World.applySettings();
@@ -1243,6 +1468,9 @@
       updatePops(dt);
       updateDecals(dt);
       updateAtmosphere(dt);
+      updateMood(dt);
+      updateFireworks(dt);
+      updateWaveRing(dt);
       sky.position.copy(camera.position);
       if (cloudGroup) cloudGroup.rotation.y += dt * 0.004;
       if (composer) composer.render(dt); else renderer.render(scene, camera);
