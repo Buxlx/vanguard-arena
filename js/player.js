@@ -139,7 +139,7 @@
   var fxPool = [], fxIdx = 0, fxGeo = null;
 
   // pet drone companion
-  var petRoot = null, petEye = null, petRing = null, petRots = [], petOutline = null;
+  var petRoot = null, petBody = null, petEye = null, petRing = null, petRots = [], petOutline = null;
   var petPos = new THREE.Vector3(), petCd = 1.5, petBeam = null, petBeamLife = 0, petAccent = 0xffd23f;
   var petOutlineThick = 0.016;
   var petStacks = 0, petSpin = 0, petPets = 0;
@@ -488,9 +488,9 @@
     petRoot = new THREE.Group();
     var shellHex = 0x2c3152;
     var shell = VA.toon ? VA.toon(shellHex) : new THREE.MeshLambertMaterial({ color: shellHex });
-    var body = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), shell);
-    body.scale.set(1, 0.72, 1.12);
-    petRoot.add(body);
+    petBody = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), shell);
+    petBody.scale.set(1, 0.72, 1.12);
+    petRoot.add(petBody);
     var eyeM = new THREE.MeshBasicMaterial({ color: accHex });
     eyeM.color.convertSRGBToLinear();
     eyeM.toneMapped = false;
@@ -506,7 +506,18 @@
       petRoot.add(r);
       petRots.push(r);
     }
-    if (VA.addOutline) { try { VA.addOutline(petRoot, 0.016); } catch (e) { /* ignore */ } }
+    // One combined outline shell for the whole drone, rebuilt each frame so it
+    // follows the animated eye, ring and rotors while costing a single draw.
+    var shellMat = new THREE.MeshBasicMaterial({ color: 0x14102b, side: THREE.BackSide });
+    shellMat.toneMapped = false;
+    petOutline = new THREE.Mesh(new THREE.BufferGeometry(), shellMat);
+    petOutline.userData.isOutline = true;
+    petOutline.frustumCulled = false;
+    petOutline.castShadow = false;
+    petOutline.receiveShadow = false;
+    petOutline.raycast = function() {};
+    petRoot.add(petOutline);
+    rebuildPetOutline();
     var bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
     bg.setDrawRange(0, 2);
@@ -524,6 +535,55 @@
     petRoot.position.copy(petPos);
     applyPetColor(ch);
     P.pet = petRoot;
+  }
+
+  function rebuildPetOutline() {
+    if (!petRoot || !petOutline) return;
+    var thick = petOutlineThick || 0.016;
+    var parts = [];
+    if (petBody) parts.push(petBody);
+    if (petEye) parts.push(petEye);
+    if (petRing) parts.push(petRing);
+    for (var i = 0; i < petRots.length; i++) if (petRots[i]) parts.push(petRots[i]);
+    var arr = [];
+    for (var pi = 0; pi < parts.length; pi++) {
+      var mesh = parts[pi];
+      var geo = mesh.geometry;
+      var ogeo = (geo.userData && geo.userData._outlineGeo) ? geo.userData._outlineGeo : null;
+      if (!ogeo && VA.getOutlineGeo) { try { ogeo = VA.getOutlineGeo(geo); } catch (e) { ogeo = null; } }
+      if (!ogeo) ogeo = geo;
+      if (!ogeo || !ogeo.attributes || !ogeo.attributes.position) continue;
+      var pos = ogeo.attributes.position;
+      var nrm = ogeo.attributes.normal;
+      var idx = ogeo.index;
+      var count = idx ? idx.count : pos.count;
+      var m = mesh.matrix;
+      var nm = new THREE.Matrix3().getNormalMatrix(m);
+      for (var k = 0; k < count; k++) {
+        var vi = idx ? idx.getX(k) : k;
+        var vx = pos.getX(vi), vy = pos.getY(vi), vz = pos.getZ(vi);
+        var e = m.elements;
+        var tx = e[0]*vx + e[4]*vy + e[8]*vz + e[12];
+        var ty = e[1]*vx + e[5]*vy + e[9]*vz + e[13];
+        var tz = e[2]*vx + e[6]*vy + e[10]*vz + e[14];
+        var nx = 0, ny = 1, nz = 0;
+        if (nrm) {
+          nx = nrm.getX(vi); ny = nrm.getY(vi); nz = nrm.getZ(vi);
+          var nnx = nm.elements[0]*nx + nm.elements[3]*ny + nm.elements[6]*nz;
+          var nny = nm.elements[1]*nx + nm.elements[4]*ny + nm.elements[7]*nz;
+          var nnz = nm.elements[2]*nx + nm.elements[5]*ny + nm.elements[8]*nz;
+          var len = Math.sqrt(nnx*nnx + nny*nny + nnz*nnz) || 1;
+          nx = nnx/len; ny = nny/len; nz = nnz/len;
+        }
+        arr.push(tx + nx*thick, ty + ny*thick, tz + nz*thick);
+      }
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+    g.computeBoundingSphere();
+    var old = petOutline.geometry;
+    petOutline.geometry = g;
+    if (old && old !== g) { try { old.dispose(); } catch (e) { /* ignore */ } }
   }
   function updatePet(dt) {
     if (!petRoot) return;
@@ -551,6 +611,7 @@
     petRing.rotation.z += dt * 2.2;
     petRing.scale.setScalar(1 + petStacks * 0.14 + (petSpin > 0 ? Math.sin(petSpin * 30) * 0.18 : 0));
     petEye.scale.setScalar(0.85 + Math.sin(T * 7) * 0.15 + petStacks * 0.08);
+    rebuildPetOutline();
     petCd -= dt;
     if (petCd > 0) return;
     var list = VA.enemies || [], best = null, bd = 15 * 15;

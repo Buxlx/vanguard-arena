@@ -152,6 +152,7 @@
   };
   // Other modules (enemies) batch their outline shells onto the same shader.
   VA.outlineMat = getOutlineMat;
+  VA.getOutlineGeo = getOutlineGeo;
 
   // ------------------------------------------------------------- raycast
   VA.rayWorld = function (ox, oy, oz, dx, dy, dz, maxDist) {
