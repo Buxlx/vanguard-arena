@@ -210,6 +210,152 @@
     e.pupils.push({ m: p, bx: x, by: y, bz: z + r * 0.6, r: r, ph: Math.random() * 6.28 });
   }
 
+  // ------------------------------------------------------ draw-call batching
+  // Each creature is built from ~100 tiny rigid parts, and every part is its
+  // own mesh plus its own outline shell (and its own shadow draw). On a slow
+  // GPU that many draw calls costs far more than the pixels. After a builder
+  // runs, the parts hanging off each pivot group are baked into three buffers
+  // (lit toon, unlit basic, ink outline) so one creature costs a handful of
+  // draws. Pivot groups stay separate, so every walk / bob animation still
+  // runs, and meshes that the animation moves or scales directly (stored in
+  // e.parts or the pupils) are left untouched.
+  var MERGED_BASIC = null;
+  var _bv = new THREE.Vector3(), _bn = new THREE.Vector3(), _bm3 = new THREE.Matrix3();
+  function mergedBasicMat() {
+    if (!MERGED_BASIC) {
+      MERGED_BASIC = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true });
+      MERGED_BASIC.toneMapped = false;
+    }
+    return MERGED_BASIC;
+  }
+  function enemyShade(nx, ny, nz) {
+    // Same 4-step toon banding + fill the lights gave, baked per vertex so the
+    // creature can use the cheap unlit shader instead of MeshToonMaterial.
+    var ndl = nx * 0.483 + ny * 0.805 + nz * 0.322;
+    var u = ndl * 0.5 + 0.5;
+    var band = u < 0.25 ? 0.42 : (u < 0.5 ? 0.6 : (u < 0.75 ? 0.78 : 0.96));
+    var fill = 0.5 + 0.22 * (ny * 0.5 + 0.5);
+    var s = fill + band * 0.5;
+    return s > 1.15 ? 1.15 : s;
+  }
+  function bakeGeo(b, geom, mat4, color, lit) {
+    var pos = geom.attributes.position;
+    if (!pos) return;
+    var nrm = geom.attributes.normal;
+    _bm3.getNormalMatrix(mat4);
+    var idx = geom.index, count = idx ? idx.count : pos.count, k, vi;
+    for (k = 0; k < count; k++) {
+      vi = idx ? idx.getX(k) : k;
+      _bv.set(pos.getX(vi), pos.getY(vi), pos.getZ(vi)).applyMatrix4(mat4);
+      b.p.push(_bv.x, _bv.y, _bv.z);
+      if (nrm) _bn.set(nrm.getX(vi), nrm.getY(vi), nrm.getZ(vi)).applyMatrix3(_bm3).normalize();
+      else _bn.set(0, 1, 0);
+      if (b.c && color) {
+        var sh = lit ? enemyShade(_bn.x, _bn.y, _bn.z) : 1;
+        b.c.push(color.r * sh, color.g * sh, color.b * sh);
+      }
+      if (b.n) b.n.push(_bn.x, _bn.y, _bn.z);
+    }
+  }
+  function batchGeo(b) {
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
+    if (b.n) g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
+    if (b.c) g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
+    g.computeBoundingSphere();
+    return g;
+  }
+  function mergeEnemyVisual(e) {
+    if (!VA.toon || !VA.outlineMat) return;
+    var root = e.mesh;
+    root.updateMatrixWorld(true);
+    var keep = [];
+    function mark(v) {
+      if (!v) return;
+      if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) mark(v[i]); return; }
+      if (v.isMesh) keep.push(v);
+    }
+    for (var pk in e.parts) mark(e.parts[pk]);
+    for (var pi = 0; pi < e.pupils.length; pi++) keep.push(e.pupils[pi].m);
+
+    var invG = new THREE.Matrix4(), m4 = new THREE.Matrix4();
+    function bakeGroup(G) {
+      invG.copy(G.matrixWorld).invert();
+      var toonB = { p: [], n: [], c: [] }, basicB = { p: [], c: [] }, outB = { p: [], n: [] };
+      var remove = [];
+      function tryMesh(m) {
+        var mat = Array.isArray(m.material) ? m.material[0] : m.material;
+        if (!mat || m.userData.isOutline) return false;
+        if (mat.isMeshToonMaterial && !mat.map && !mat.transparent && !(mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b) > 0.01)) {
+          m4.multiplyMatrices(invG, m.matrixWorld);
+          bakeGeo(toonB, m.geometry, m4, mat.color, true);
+          remove.push(m);
+          return true;
+        }
+        if (mat.isMeshBasicMaterial && !mat.map && !mat.transparent && mat.blending === THREE.NormalBlending) {
+          m4.multiplyMatrices(invG, m.matrixWorld);
+          bakeGeo(basicB, m.geometry, m4, mat.color, false);
+          remove.push(m);
+          return true;
+        }
+        return false;
+      }
+      function tryOutline(m) {
+        var mat = m.material;
+        if (!mat || !m.userData.isOutline || !mat.isShaderMaterial) return;
+        m4.multiplyMatrices(invG, m.matrixWorld);
+        bakeGeo(outB, m.geometry, m4, null, false);
+        remove.push(m);
+      }
+      var kids = G.children.slice();
+      for (var ci = 0; ci < kids.length; ci++) {
+        var ch = kids[ci];
+        if (ch.isGroup) { bakeGroup(ch); continue; }
+        if (!ch.isMesh) continue;
+        if (keep.indexOf(ch) >= 0) continue; // moved or scaled by the animation
+        var hasPivotChild = false;
+        for (var gi = 0; gi < ch.children.length; gi++) if (ch.children[gi].isGroup) hasPivotChild = true;
+        if (hasPivotChild) continue;
+        if (!tryMesh(ch)) continue;
+        var ck = ch.children.slice();
+        for (var cj = 0; cj < ck.length; cj++) tryOutline(ck[cj]);
+      }
+      if (toonB.p.length) {
+        var tg = batchGeo(toonB);
+        // Unlit vertex-coloured material: one shared material instance per
+        // enemy so hurt flash / Warden gold tint can still recolour it.
+        if (!e.mergedMat) {
+          var tm = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true });
+          tm.toneMapped = false;
+          e.mergedMat = tm;
+          e.mats.push(tm);
+          e.matEm.push(0); e.matEI.push(1);
+        }
+        var tmesh = new THREE.Mesh(tg, e.mergedMat);
+        tmesh.castShadow = false; tmesh.receiveShadow = false; tmesh.frustumCulled = false;
+        G.add(tmesh);
+        e.mergedGeos.push(tg);
+      }
+      if (basicB.p.length) {
+        var bg = batchGeo(basicB);
+        var bmesh = new THREE.Mesh(bg, mergedBasicMat());
+        bmesh.frustumCulled = false;
+        G.add(bmesh);
+        e.mergedGeos.push(bg);
+      }
+      if (outB.p.length) {
+        var og = batchGeo(outB);
+        var omesh = new THREE.Mesh(og, VA.outlineMat(0.04));
+        omesh.frustumCulled = false;
+        G.add(omesh);
+        e.mergedGeos.push(og);
+      }
+      for (var ri = 0; ri < remove.length; ri++) if (remove[ri].parent) remove[ri].parent.remove(remove[ri]);
+    }
+    bakeGroup(root);
+    root.updateMatrixWorld(true);
+  }
+
   // ---------------------------------------------------------------- builders
   function newEnemy(kind, o) {
     o = o || {};
@@ -244,6 +390,7 @@
       parts: {},
       barT: 0, bar: null, accI: [], accPh: Math.random() * 6.28,
       stun: 0, fly: false, gen: o.gen || 0, size: sz, own: [], cd2: 0, stars: null,
+      mergedGeos: [], mergedMat: null, mergedTint: null,
       takeDamage: null
     };
     e.takeDamage = function (amount, hitPoint) {
@@ -672,6 +819,11 @@
       if (on) { m.emissive.setHex(0xffffff); m.emissiveIntensity = 0.85; }
       else { m.emissive.setHex(e.matEm[i]); m.emissiveIntensity = e.matEI[i]; }
     }
+    if (e.mergedMat) {
+      if (on) e.mergedMat.color.setRGB(2.6, 2.6, 2.6);
+      else if (e.mergedTint) e.mergedMat.color.setRGB(e.mergedTint[0], e.mergedTint[1], e.mergedTint[2]);
+      else e.mergedMat.color.setRGB(1, 1, 1);
+    }
   }
 
   function removeFromList(e) {
@@ -768,6 +920,7 @@
     }
     var     e = newEnemy(kind, o);
     BUILD[kind](e);
+    try { mergeEnemyVisual(e); } catch (mergeErr) { if (window.console) console.warn('enemy merge skipped', mergeErr); }
     applyChibiSquash(e);
     // Warden: a rare gold elite from wave 4 on. It has a shield that absorbs
     // damage, regenerates after 3 s without hits, and stuns the enemy when broken.
@@ -782,6 +935,7 @@
         var wm = e.mats[wi];
         if (wm.emissive) { wm.emissive.setHex(0xffb020); wm.emissiveIntensity = 0.35; e.matEm[wi] = 0xffb020; e.matEI[wi] = 0.35; }
       }
+      if (e.mergedMat) { e.mergedTint = [1.22, 0.95, 0.6]; e.mergedMat.color.setRGB(e.mergedTint[0], e.mergedTint[1], e.mergedTint[2]); }
       var wrm = bmat({ color: 0xffc23f, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
       var wr = new THREE.Mesh(G.ring1, wrm);
       wr.rotation.x = -Math.PI / 2;
@@ -2499,6 +2653,7 @@
     if (e.wardenRing && e.wardenRing.material) { try { e.wardenRing.material.dispose(); } catch (x) { /* ignore */ } }
     if (e.mesh && e.mesh.parent) e.mesh.parent.remove(e.mesh);
     for (var i = 0; i < e.mats.length; i++) { try { e.mats[i].dispose(); } catch (x) { /* ignore */ } }
+    if (e.mergedGeos) for (var g = 0; g < e.mergedGeos.length; g++) { try { e.mergedGeos[g].dispose(); } catch (x) { /* ignore */ } }
     if (e.parts.ringMat) { e.parts.ringMat.dispose(); e.parts.discMat.dispose(); }
   }
 

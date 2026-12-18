@@ -286,6 +286,8 @@
     '.va-callout{position:absolute;left:50%;top:23%;transform:translateX(-50%);font-family:var(--disp);font-size:clamp(22px,6vmin,44px);color:var(--sun);text-shadow:0 4px 0 var(--navy),0 0 20px rgba(255,210,63,.6);opacity:0;pointer-events:none;white-space:nowrap}',
     '.va-callout.go{animation:vaCall .8s ease-out forwards}',
     '@keyframes vaCall{0%{opacity:0;transform:translateX(-50%) scale(.5) rotate(-4deg)}15%{opacity:1;transform:translateX(-50%) scale(1.2) rotate(-3deg)}30%{transform:translateX(-50%) scale(1) rotate(-2deg)}75%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-20px) scale(1) rotate(-2deg)}}',
+    '.va-fear{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;pointer-events:none;background:rgba(8,5,20,.74);font-family:var(--disp);font-size:clamp(40px,13vmin,112px);color:var(--coral);text-shadow:3px 0 #ff2d55,-3px 0 #19d3c5,0 6px 0 var(--navy);letter-spacing:.04em;animation:vaFear .42s steps(2,end) forwards}',
+    '@keyframes vaFear{0%{opacity:0;transform:translateX(-10px) scale(1.08)}20%{opacity:1;transform:translateX(7px) scale(1)}45%{transform:translateX(-5px)}70%{opacity:1;transform:translateX(3px)}100%{opacity:0;transform:translateX(0) scale(.98)}}',
     '@media (prefers-reduced-motion:reduce){.va-pop.go,.va-hit.go,.va-banner.go,.va-callout.go,.va-oc.sel .fig svg{animation-duration:.01s}}'
   ].join('\n');
 
@@ -616,14 +618,20 @@
     camera.top = halfH; camera.bottom = -halfH;
     camera.updateProjectionMatrix();
   }
+  // Throttled to ~11 fps: the skinned hero figure is the most expensive thing
+  // in the lobby on a slow GPU, and a slowly turning character does not need
+  // a full 60 fps render.
+  var figLastPaint = 0;
   function figRenderLoop() {
     var home = panels.home;
-    if (home && home.classList.contains('show')) {
-      var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (home && home.classList.contains('show') && now - figLastPaint >= 150) {
+      figLastPaint = now;
       for (var i = 0; i < figPreviews.length; i++) {
         var fp = figPreviews[i];
-        if (fp.figure && fp.autoRotate !== false) fp.figure.rotation.y += 0.012;
-        if (fp.mixer) fp.mixer.update(Math.min(0.1, (now - (fp._lastT || now)) / 1000));
+        if (!fp.container || fp.container.clientWidth === 0) continue;
+        if (fp.figure && fp.autoRotate !== false) fp.figure.rotation.y += 0.03;
+        if (fp.mixer) fp.mixer.update(Math.min(0.25, (now - (fp._lastT || now)) / 1000));
         fp._lastT = now;
         fp.renderer.render(fp.scene, fp.camera);
       }
@@ -636,9 +644,9 @@
     canvasEl.style.cssText = 'width:100%;height:100%;display:block';
     container.appendChild(canvasEl);
     var renderer;
-    try { renderer = new THREE.WebGLRenderer({ canvas: canvasEl, alpha: true, antialias: true }); }
+    try { renderer = new THREE.WebGLRenderer({ canvas: canvasEl, alpha: true, antialias: false }); }
     catch (e) { return null; }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
+    renderer.setPixelRatio(1);
     renderer.setClearColor(0x000000, 0);
     if (renderer.outputEncoding !== undefined) renderer.outputEncoding = THREE.sRGBEncoding;
     if (renderer.toneMapping !== undefined) { renderer.toneMapping = THREE.NoToneMapping; renderer.toneMappingExposure = 1.0; }
@@ -770,8 +778,8 @@
         try { entry.renderer.dispose(); if (entry.renderer.forceContextLoss) entry.renderer.forceContextLoss(); } catch (e) { /* ignore */ }
         entry.container.innerHTML = '';
         entry.container.appendChild(newCanvas);
-        var     renderer = new T.WebGLRenderer({ canvas: newCanvas, alpha: true, antialias: true });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
+        var     renderer = new T.WebGLRenderer({ canvas: newCanvas, alpha: true, antialias: false });
+        renderer.setPixelRatio(1);
         renderer.setClearColor(0x000000, 0);
         if (renderer.outputColorSpace !== undefined) renderer.outputColorSpace = T.SRGBColorSpace;
                 renderer.toneMapping = T.NoToneMapping;
@@ -1574,7 +1582,24 @@
     bus.on('shield', function (cur, max) { setShield(cur, max); });
     bus.on('status', function (name, secs) { setChip(name, secs); });
     bus.on('pickup', function (kind, label, color) { toast(String(label || kind || '').toUpperCase(), hexCss(color)); });
-    bus.on('toast', function (label, color) { toast(String(label || '').toUpperCase(), hexCss(color)); });
+    // One cheap scare per run: when the first Warden arrives, flash a glitchy
+    // GAME OVER for a moment (CSS only, no extra GPU work) and take it back.
+    var fearDone = false;
+    function fearFlash() {
+      if (fearDone || document.querySelector('.va-fear')) return;
+      fearDone = true;
+      var d = document.createElement('div');
+      d.className = 'va-fear';
+      d.textContent = 'GAME OVER';
+      document.body.appendChild(d);
+      setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 430);
+    }
+    bus.on('start', function () { fearDone = false; });
+    bus.on('toast', function (label, color) {
+      var text = String(label || '').toUpperCase();
+      toast(text, hexCss(color));
+      if (!fearDone && text.indexOf('WARDEN INBOUND') >= 0) setTimeout(fearFlash, 650);
+    });
     bus.on('view', function (mode) {
       if (!VA.state.playing) return;
       toast(mode === 'third' ? 'THIRD PERSON' : 'FIRST PERSON', '#8fd3ff');
