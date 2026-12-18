@@ -139,8 +139,9 @@
   var fxPool = [], fxIdx = 0, fxGeo = null;
 
   // pet drone companion
-  var petRoot = null, petEye = null, petRing = null, petRots = [];
+  var petRoot = null, petEye = null, petRing = null, petRots = [], petOutline = null;
   var petPos = new THREE.Vector3(), petCd = 1.5, petBeam = null, petBeamLife = 0, petAccent = 0xffd23f;
+  var petOutlineThick = 0.016;
   var petStacks = 0, petSpin = 0, petPets = 0;
 
   // enemy hit accumulation (reused)
@@ -283,6 +284,168 @@
     }
     return m;
   }
+
+  // Merge static child meshes of a group into fewer draw calls.
+  // Skips objects with userData.keepMerge or userData.isOutline, and skips Groups
+  // that contain animated children (keepMerge descendants). Keeps muzzle/flash objects.
+  function mergeSimpleGroup(root, outlineThick) {
+    if (!root || !VA.scene) return null;
+    try {
+      root.updateMatrixWorld(true);
+      var inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+      var m4 = new THREE.Matrix4();
+      var nm = new THREE.Matrix3();
+      var buckets = []; // {mat, p:[], n:[]}
+      var outB = { p: [] };
+      var remove = [];
+      var thick = (outlineThick === undefined ? 0.04 : outlineThick);
+      function getBucket(mat) {
+        for (var i = 0; i < buckets.length; i++) if (buckets[i].mat === mat) return buckets[i];
+        var b = { mat: mat, p: [], n: [] };
+        buckets.push(b); return b;
+      }
+      function hasKeepDesc(o) {
+        if (o.userData && o.userData.keepMerge) return true;
+        var ch = o.children || [];
+        for (var i = 0; i < ch.length; i++) if (hasKeepDesc(ch[i])) return true;
+        return false;
+      }
+      function bakeMesh(mesh) {
+        var mat = mesh.material;
+        if (!mat || mesh.userData.isOutline) return;
+        var geo = mesh.geometry; if (!geo || !geo.attributes.position) return;
+        var pos = geo.attributes.position;
+        var nrm = geo.attributes.normal;
+        var idx = geo.index;
+        var count = idx ? idx.count : pos.count;
+        m4.multiplyMatrices(inv, mesh.matrixWorld);
+        nm.getNormalMatrix(m4);
+        var b = getBucket(mat);
+        for (var k = 0; k < count; k++) {
+          var vi = idx ? idx.getX(k) : k;
+          var vx = pos.getX(vi), vy = pos.getY(vi), vz = pos.getZ(vi);
+          var e = m4.elements;
+          var tx = e[0]*vx + e[4]*vy + e[8]*vz + e[12];
+          var ty = e[1]*vx + e[5]*vy + e[9]*vz + e[13];
+          var tz = e[2]*vx + e[6]*vy + e[10]*vz + e[14];
+          b.p.push(tx, ty, tz);
+          var nx = 0, ny = 1, nz = 0;
+          if (nrm) {
+            nx = nrm.getX(vi); ny = nrm.getY(vi); nz = nrm.getZ(vi);
+            var nnx = nm.elements[0]*nx + nm.elements[3]*ny + nm.elements[6]*nz;
+            var nny = nm.elements[1]*nx + nm.elements[4]*ny + nm.elements[7]*nz;
+            var nnz = nm.elements[2]*nx + nm.elements[5]*ny + nm.elements[8]*nz;
+            var len = Math.sqrt(nnx*nnx + nny*nny + nnz*nnz) || 1;
+            nx = nnx/len; ny = nny/len; nz = nnz/len;
+          }
+          b.n.push(nx, ny, nz);
+        }
+        // bake outline shell from the source geometry (expanded along world normal)
+        // Use smoothed outline geometry if present, else source geometry.
+        var ogeo = (geo.userData && geo.userData._outlineGeo) ? geo.userData._outlineGeo : geo;
+        var opos = ogeo.attributes.position;
+        var onrm = ogeo.attributes.normal || nrm;
+        var oidx = ogeo.index;
+        var ocount = oidx ? oidx.count : opos.count;
+        // outline child thickness (if any)
+        var ot = thick;
+        var ch = mesh.children || [];
+        for (var ci = 0; ci < ch.length; ci++) {
+          if (ch[ci].userData && ch[ci].userData.isOutline && ch[ci].material && ch[ci].material.uniforms && ch[ci].material.uniforms.uThick) {
+            ot = ch[ci].material.uniforms.uThick.value;
+          }
+        }
+        for (var kk = 0; kk < ocount; kk++) {
+          var ovi = oidx ? oidx.getX(kk) : kk;
+          var ovx = opos.getX(ovi), ovy = opos.getY(ovi), ovz = opos.getZ(ovi);
+          var e2 = m4.elements;
+          var ox = e2[0]*ovx + e2[4]*ovy + e2[8]*ovz + e2[12];
+          var oy = e2[1]*ovx + e2[5]*ovy + e2[9]*ovz + e2[13];
+          var oz = e2[2]*ovx + e2[6]*ovy + e2[10]*ovz + e2[14];
+          var onx = 0, ony = 1, onz = 0;
+          if (onrm) {
+            onx = onrm.getX(ovi); ony = onrm.getY(ovi); onz = onrm.getZ(ovi);
+            var snx = nm.elements[0]*onx + nm.elements[3]*ony + nm.elements[6]*onz;
+            var sny = nm.elements[1]*onx + nm.elements[4]*ony + nm.elements[7]*onz;
+            var snz = nm.elements[2]*onx + nm.elements[5]*ony + nm.elements[8]*onz;
+            var sl = Math.sqrt(snx*snx + sny*sny + snz*snz) || 1;
+            onx = snx/sl; ony = sny/sl; onz = snz/sl;
+          }
+          outB.p.push(ox + onx * ot, oy + ony * ot, oz + onz * ot);
+        }
+        remove.push(mesh);
+      }
+      // collect
+      var stack = [root];
+      while (stack.length) {
+        var o = stack.pop();
+        var kids = o.children ? o.children.slice() : [];
+        for (var i = 0; i < kids.length; i++) {
+          var chd = kids[i];
+          if (chd.userData && chd.userData.keepMerge) continue;
+          if (chd.isMesh) {
+            if (chd.userData.isOutline) { remove.push(chd); continue; }
+            if (hasKeepDesc(chd)) { stack.push(chd); continue; }
+            bakeMesh(chd);
+            // mark outline children for removal (already baked)
+            var gk = chd.children ? chd.children.slice() : [];
+            for (var j = 0; j < gk.length; j++) {
+              if (gk[j].isMesh && gk[j].userData.isOutline) remove.push(gk[j]);
+              else if (gk[j].userData && gk[j].userData.keepMerge) { /* keep */ }
+              else stack.push(gk[j]);
+            }
+          } else if (chd.isGroup || chd.isObject3D) {
+            if (hasKeepDesc(chd)) { stack.push(chd); continue; }
+            stack.push(chd);
+          }
+        }
+      }
+      if (!buckets.length && !outB.p.length) return null;
+      for (var ri = 0; ri < remove.length; ri++) {
+        var rm = remove[ri];
+        if (rm.parent) rm.parent.remove(rm);
+        if (rm.geometry && !rm.userData.isOutline) { try { rm.geometry.dispose(); } catch(e) {} }
+        // do NOT dispose shared materials
+      }
+      var merged = [];
+      for (var bi = 0; bi < buckets.length; bi++) {
+        var bb = buckets[bi];
+        if (bb.p.length < 9) continue;
+        var g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(bb.p, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(bb.n, 3));
+        g.computeBoundingSphere();
+        var mesh = new THREE.Mesh(g, bb.mat);
+        mesh.frustumCulled = false;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        root.add(mesh);
+        merged.push(mesh);
+      }
+      if (outB.p.length > 0) {
+        var og = new THREE.BufferGeometry();
+        og.setAttribute('position', new THREE.Float32BufferAttribute(outB.p, 3));
+        og.computeBoundingSphere();
+        var omat = (VA.outlineMat ? VA.outlineMat(thick) : new THREE.MeshBasicMaterial({ color: 0x14102b, side: THREE.BackSide }));
+        // Use a plain back-side basic material for the merged shell (positions already expanded).
+        var shellMat = new THREE.MeshBasicMaterial({ color: 0x14102b, side: THREE.BackSide });
+        shellMat.toneMapped = false;
+        var omesh = new THREE.Mesh(og, shellMat);
+        omesh.userData.isOutline = true;
+        omesh.frustumCulled = false;
+        omesh.castShadow = false;
+        omesh.receiveShadow = false;
+        omesh.raycast = function(){};
+        root.add(omesh);
+        merged.push(omesh);
+      }
+      return merged;
+    } catch (e) {
+      if (window.console) console.warn('mergeSimpleGroup skipped', e);
+      return null;
+    }
+  }
+
   function getCharacter() {
     var c = null;
     try { if (VA.character) c = VA.character(); } catch (e) { c = null; }
@@ -1371,11 +1534,19 @@
       addMuzzle(g, 0.01, -(d.len + 0.08));
       var flash = buildFlash(WEAPONS[i].flashColor);
       g.userData.muzzle.add(flash);
+      // keep muzzle + flash out of the static merge (flash toggles on fire)
+      g.userData.muzzle.userData.keepMerge = true;
+      flash.userData.keepMerge = true;
       worldMuzzles.push(g.userData.muzzle);
       worldFlashes.push(flash);
       g.position.set(0, 0.02, -0.06);
       g.visible = (i === 0);
       g.traverse(function (o) { o.frustumCulled = false; });
+      // keep the magazine (animated on reload) out of the static merge
+      var mag = g.children.length ? null : null;
+      // find mag mesh: it is the cyan box; mark by searching for userData.mag? set below
+      if (g.userData.mag) g.userData.mag.userData.keepMerge = true;
+      try { mergeSimpleGroup(g, 0.018); } catch (e) { if (window.console) console.warn('world gun merge skipped', e); }
       bodyParts.handAnchor.add(g);
       worldGuns.push(g);
     }
