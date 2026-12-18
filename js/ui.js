@@ -755,6 +755,10 @@
           o.add(outR);
         }
       });
+      // Merge the 23 skinned parts into one body mesh + one outline mesh.
+      if (VA.Player && VA.Player.mergeSkinnedBody) {
+        VA.Player.mergeSkinnedBody(T, hero.scene, { gradientMap: grad, outlineMat: outlineMat });
+      }
     } catch (e) { if (window.console) console.warn('Ara comic style skipped', e); }
   }
   function upgradeToAra(entry, c, gen) {

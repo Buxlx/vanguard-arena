@@ -945,6 +945,11 @@
   function araClothTexture(srcTex, name, ch, T) {
     var kind = ARA_CLOTH[name];
     if (!kind || !srcTex || !srcTex.image) return null;
+    // The pants and vest each come as two materials that share one texture:
+    // return the same tinted texture so both parts can share one atlas cell.
+    var ck = '_vaCloth_' + kind + '_' + (kind === 'accent' ? ch.accent : ch.outfit);
+    srcTex.userData = srcTex.userData || {};
+    if (srcTex.userData[ck]) return srcTex.userData[ck];
     var canvas = araTintedCanvas(srcTex.image, ch, kind);
     var tex = new T.CanvasTexture(canvas);
     if ('encoding' in tex && T.sRGBEncoding !== undefined) tex.encoding = T.sRGBEncoding;
@@ -952,6 +957,7 @@
     tex.wrapS = srcTex.wrapS; tex.wrapT = srcTex.wrapT; tex.flipY = srcTex.flipY;
     tex.minFilter = srcTex.minFilter; tex.magFilter = srcTex.magFilter;
     tex.needsUpdate = true;
+    srcTex.userData[ck] = tex;
     return tex;
   }
   function araGlbFor(ch, id) {
@@ -1027,6 +1033,150 @@
       side: THREE.BackSide, fog: false, skinning: true
     });
   }
+  // Merge a styled Ara character's skinned parts into one SkinnedMesh plus one
+  // ink-outline mesh. Ara splits the body into 23 skinned primitives that all
+  // share one skeleton and one 29k-vertex buffer; drawing them separately
+  // costs 40+ draw calls and skins the same vertices again and again. The parts
+  // keep their look through one 2048px atlas (up to 15 maps + one white cell)
+  // and vertex colours for the material tint.
+  function mergeSkinnedBody(T, root, opts) {
+    opts = opts || {};
+    var skinned = [];
+    root.updateMatrixWorld(true);
+    root.traverse(function (o) { if (o.isSkinnedMesh) skinned.push(o); });
+    var body = [], i, k;
+    for (i = 0; i < skinned.length; i++) {
+      var o = skinned[i], m = o.material;
+      if (!m || !m.color || !m.isMeshToonMaterial) continue;
+      if (o.visible === false) continue;
+      if (!o.geometry || !o.geometry.attributes.position || !o.geometry.attributes.skinIndex) continue;
+      body.push(o);
+    }
+    if (body.length < 2) return null;
+    var skeleton = body[0].skeleton, bindM = body[0].bindMatrix;
+    for (i = 0; i < body.length; i++) {
+      var sk = body[i].skeleton;
+      if (!sk || !skeleton || sk.bones.length !== skeleton.bones.length ||
+          sk.bones[0] !== skeleton.bones[0] || sk.bones[sk.bones.length - 1] !== skeleton.bones[skeleton.bones.length - 1]) return null;
+      if (!body[i].bindMatrix.equals(bindM)) return null;
+    }
+    // --- atlas: one 512px cell per distinct texture in a 4x4 grid
+    var COLS = 4, CELL = 512, MAXCELLS = COLS * COLS;
+    var cellKeys = {}, cellImgs = [];
+    for (i = 0; i < body.length; i++) {
+      var mp = body[i].material.map;
+      if (!mp || !mp.image) continue;
+      if (cellKeys[mp.uuid] === undefined) {
+        if (cellImgs.length >= MAXCELLS - 1) return null; // keep one cell plain white
+        cellKeys[mp.uuid] = cellImgs.length;
+        cellImgs.push(mp.image);
+      }
+    }
+    var whiteCell = cellImgs.length;
+    var cv = document.createElement('canvas');
+    var size = COLS * CELL;
+    cv.width = size; cv.height = size;
+    var cx = cv.getContext('2d');
+    if (!cx) return null;
+    cx.fillStyle = '#fff'; cx.fillRect(0, 0, size, size);
+    cx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in cx) cx.imageSmoothingQuality = 'high';
+    for (i = 0; i < cellImgs.length; i++) {
+      var img = cellImgs[i];
+      if (!img || !img.width || !img.height) return null;
+      cx.drawImage(img, (i % COLS) * CELL, Math.floor(i / COLS) * CELL, CELL, CELL);
+    }
+    var atlas = new T.CanvasTexture(cv);
+    atlas.flipY = false;
+    if ('encoding' in atlas && T.sRGBEncoding !== undefined) atlas.encoding = T.sRGBEncoding;
+    if ('colorSpace' in atlas && T.SRGBColorSpace !== undefined) atlas.colorSpace = T.SRGBColorSpace;
+    atlas.minFilter = T.LinearMipmapLinearFilter;
+    atlas.magFilter = T.LinearFilter;
+    atlas.anisotropy = 1;
+    atlas.needsUpdate = true;
+
+    // --- one geometry: the parts use disjoint vertices, so no vertex is doubled
+    var P = [], N = [], U = [], C = [], SI = [], SW = [], IDX = [];
+    var vcount = 0;
+    for (i = 0; i < body.length; i++) {
+      var mesh = body[i], geo = mesh.geometry;
+      var ap = geo.attributes.position, an = geo.attributes.normal, au = geo.attributes.uv;
+      var asj = geo.attributes.skinIndex, asw = geo.attributes.skinWeight, gi = geo.index;
+      var mm = mesh.material, map2 = mm.map;
+      var cell = (map2 && map2.image && cellKeys[map2.uuid] !== undefined) ? cellKeys[map2.uuid] : whiteCell;
+      var cu = cell % COLS, cvv = Math.floor(cell / COLS);
+      var cr = mm.color.r, cg = mm.color.g, cb = mm.color.b;
+      var local = new Int32Array(ap.count); local.fill(-1);
+      var count = gi ? gi.count : ap.count;
+      for (k = 0; k < count; k++) {
+        var vi = gi ? gi.getX(k) : k;
+        var ni = local[vi];
+        if (ni < 0) {
+          ni = vcount++;
+          local[vi] = ni;
+          P.push(ap.getX(vi), ap.getY(vi), ap.getZ(vi));
+          if (an) N.push(an.getX(vi), an.getY(vi), an.getZ(vi)); else N.push(0, 1, 0);
+          if (au && map2 && map2.image) {
+            var uu = au.getX(vi), vv = au.getY(vi);
+            if (uu < 0) uu = 0; else if (uu > 1) uu = 1;
+            if (vv < 0) vv = 0; else if (vv > 1) vv = 1;
+            U.push((cu + 0.004 + uu * 0.992) / COLS, (cvv + 0.004 + vv * 0.992) / COLS);
+          } else {
+            U.push((cu + 0.5) / COLS, (cvv + 0.5) / COLS);
+          }
+          C.push(cr, cg, cb);
+          if (asj) SI.push(asj.getX(vi), asj.getY(vi), asj.getZ(vi), asj.getW(vi)); else SI.push(0, 0, 0, 0);
+          if (asw) SW.push(asw.getX(vi), asw.getY(vi), asw.getZ(vi), asw.getW(vi)); else SW.push(1, 0, 0, 0);
+        }
+        IDX.push(ni);
+      }
+    }
+    if (!vcount || !IDX.length) return null;
+    var mg = new T.BufferGeometry();
+    mg.setAttribute('position', new T.Float32BufferAttribute(P, 3));
+    mg.setAttribute('normal', new T.Float32BufferAttribute(N, 3));
+    mg.setAttribute('uv', new T.Float32BufferAttribute(U, 2));
+    mg.setAttribute('color', new T.Float32BufferAttribute(C, 3));
+    mg.setAttribute('skinIndex', new T.Uint16BufferAttribute(SI, 4));
+    mg.setAttribute('skinWeight', new T.Float32BufferAttribute(SW, 4));
+    mg.setIndex(new (vcount > 65535 ? T.Uint32BufferAttribute : T.Uint16BufferAttribute)(IDX, 1));
+    mg.computeBoundingSphere();
+    var mm2 = new T.MeshToonMaterial({ color: 0xffffff, map: atlas, vertexColors: true, gradientMap: opts.gradientMap || null });
+    mm2.toneMapped = false;
+    var merged = new T.SkinnedMesh(mg, mm2);
+    merged.name = 'merged-character';
+    merged.frustumCulled = false;
+    merged.castShadow = false;
+    root.add(merged);
+    merged.bind(skeleton, bindM);
+    if (opts.outlineMat) {
+      var outM = new T.SkinnedMesh(mg, opts.outlineMat);
+      outM.name = 'merged-character-outline';
+      outM.frustumCulled = false;
+      outM.castShadow = false;
+      root.add(outM);
+      outM.bind(skeleton, bindM);
+      merged.userData.outline = outM;
+    }
+    merged.userData.mergeInfo = { parts: body.length, verts: vcount, tris: IDX.length / 3, cells: cellImgs.length + 1 };
+    // Remove the old parts and their outline shells; free their GPU buffers.
+    var oldGeos = [], oldMats = [];
+    for (i = 0; i < skinned.length; i++) {
+      var sm = skinned[i];
+      if (sm === merged || sm.name === 'merged-character-outline') continue;
+      if (sm.parent) sm.parent.remove(sm);
+      if (oldGeos.indexOf(sm.geometry) < 0 && sm.geometry !== mg) oldGeos.push(sm.geometry);
+      var mt = sm.material;
+      if (mt && oldMats.indexOf(mt) < 0 && mt !== mm2 && mt !== opts.outlineMat) oldMats.push(mt);
+    }
+    for (i = 0; i < oldGeos.length; i++) { try { oldGeos[i].dispose(); } catch (e) { /* ignore */ } }
+    for (i = 0; i < oldMats.length; i++) {
+      var om = oldMats[i];
+      try { if (om.map && om.map.dispose) om.map.dispose(); if (om.dispose) om.dispose(); } catch (e2) { /* ignore */ }
+    }
+    return merged;
+  }
+  P.mergeSkinnedBody = mergeSkinnedBody;
   function installAraBody(gltf, charId, ch) {
     ch = ch || getCharacter();
     var T = THREE;
@@ -1068,6 +1218,9 @@
         o.add(out);
       }
     }
+    // Batch all skinned parts into one body mesh and one outline mesh.
+    try { mergeSkinnedBody(T, root, { gradientMap: grad, outlineMat: outMat }); }
+    catch (me) { if (window.console) console.warn('Ara body merge skipped', me); }
     var hand = null;
     root.traverse(function (o) { if (o.isBone && o.name === 'RightHand') hand = o; });
     var wrap = new T.Group();
