@@ -1,3 +1,8 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Vanguard Arena</title>
 <!-- Lets a couple of lobby-only scripts load a modern three.js build (and the
      Ara 3D Gen character library, which needs it) by plain name, side by side
@@ -12,9 +17,13 @@
   }
 }
 </script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rajdhani:wght@500;700&display=swap">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#14102b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
   /* Single committed look: dark navy game screen. Full-bleed canvas with a DOM overlay for HUD and menus. */
   :root {
@@ -38,20 +47,20 @@
 <div id="ui"></div>
 <div id="boot"><span id="boottitle">LOADING ARENA</span><small id="bootmsg">Compiling shaders...</small></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="lib/three.min.js"></script>
 <!-- Optional bloom post-processing for the toon style (world.js uses these if present;
      it works fine without them, it just skips the bloom pass). Must load in this order:
      each later file extends or uses a class the one(s) before it define. -->
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/Pass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/MaskPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="lib/examples/js/postprocessing/Pass.js"></script>
+<script src="lib/examples/js/shaders/CopyShader.js"></script>
+<script src="lib/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="lib/examples/js/postprocessing/MaskPass.js"></script>
+<script src="lib/examples/js/postprocessing/RenderPass.js"></script>
+<script src="lib/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="lib/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="lib/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <!-- r128 glTF loader: reads the Ara character GLB for the in-game player body. -->
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="lib/examples/js/loaders/GLTFLoader.js"></script>
 <script>
   window.VA = {};
   (function () {
@@ -148,6 +157,7 @@
 <script src="js/enemies.js"></script>
 <script src="js/pickups.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/fear.js"></script>
 <script>
   (function () {
     var boot = document.getElementById('boot');
@@ -189,4 +199,9 @@
     boot.hidden = true;
     requestAnimationFrame(frame);
   })();
+</script>
+<script>
+  if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
+  }
 </script>

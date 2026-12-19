@@ -1,0 +1,7 @@
+{
+  "appId": "com.edwin.vanguardarena",
+  "appName": "Vanguard Arena",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "backgroundColor": "#14102b"
+}

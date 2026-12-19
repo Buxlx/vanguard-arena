@@ -19,7 +19,7 @@ python3 -m http.server 8000
 ```
 
 Then open the printed URL in a browser. A local three.js engine is loaded
-from cdnjs, so an internet connection is required.
+from local `lib/` (three r128 + postprocessing bundled), so the game runs offline.
 
 ## Layout
 
@@ -70,3 +70,11 @@ project's dependencies installed:
 ```
 npm run camelrun:agent
 ```
+
+
+## Added on branch `claude/mimic-offline-pwa`
+- **The Mimic** (wave 3+): a silhouette that replays your exact footsteps with a delay that shrinks as you progress. Hits rewind it; it never counts toward wave clear. `js/fear.js` adds the desaturation, heartbeat and warning text.
+- New enemies: Gnocco (dash), Cannolo (3-shot fan), Polpetta (splits).
+- Offline PWA: bundled `lib/`, `fonts/`, `icons/`, `manifest.webmanifest`, `sw.js`.
+- Android: `npm i -D @capacitor/core @capacitor/cli @capacitor/android && node scripts/make-www.mjs && npx cap add android && npx cap sync` (config in `capacitor.config.json`).
+- `unreal-claude-v2/` is an uncompiled UE 5.8 C++ sketch, separate from `unreal/VanguardArena`.
