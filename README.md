@@ -78,3 +78,8 @@ npm run camelrun:agent
 - Offline PWA: bundled `lib/`, `fonts/`, `icons/`, `manifest.webmanifest`, `sw.js`.
 - Android: `npm i -D @capacitor/core @capacitor/cli @capacitor/android && node scripts/make-www.mjs && npx cap add android && npx cap sync` (config in `capacitor.config.json`).
 - `unreal-claude-v2/` is an uncompiled UE 5.8 C++ sketch, separate from `unreal/VanguardArena`.
+
+## Pets (`js/pets.js`)
+- **Fuzzo** (striped fuzz monster): Pounce leap-and-slam attack (38 dmg area), passive Thick Fur (slow shield regen), skill **V / ROAR** stuns and damages everything within 10m (14s cooldown).
+- **Gawker** (stalk-neck eyeball): Gaze beam (continuous damage on nearest enemy), passive Third Eye (+12% move speed), skill **B / STARE** freezes and hits everything in front (16s cooldown).
+- On mobile, tap the ROAR / STARE badges bottom-left. The existing pet drone is unchanged.

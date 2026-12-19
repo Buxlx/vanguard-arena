@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Vanguard Arena</title>
+<meta name="claude:search" content="Vanguard Arena playable first-person shooter preview">
 <!-- Lets a couple of lobby-only scripts load a modern three.js build (and the
      Ara 3D Gen character library, which needs it) by plain name, side by side
      with the r128 global THREE the rest of the game already runs on. Nothing
@@ -158,6 +159,7 @@
 <script src="js/pickups.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/fear.js"></script>
+<script src="js/pets.js"></script>
 <script>
   (function () {
     var boot = document.getElementById('boot');
@@ -189,6 +191,7 @@
           VA.Player.update(dt);
           VA.Enemies.update(dt);
           VA.Pickups.update(dt);
+          if (VA.Pets) VA.Pets.update(dt);
         } else if (!VA.state.playing && VA.Enemies && VA.Enemies.update) {
           VA.Enemies.update(dt);
         }

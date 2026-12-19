@@ -1530,7 +1530,7 @@
       var side = inp.moveX || 0, fwd = inp.moveY || 0;
       var want;
       if (aiming && Math.abs(side) > 0.35 && Math.abs(side) > Math.abs(fwd) * 0.6) want = side > 0 ? 'rifle_strafe_right' : 'rifle_strafe_left';
-      else want = speedH > SPEED * charSpeed * boostMult * 0.86 ? 'rifle_sprint' : 'rifle_run';
+      else want = speedH > SPEED * charSpeed * boostMult * (P.petSpeed || 1) * 0.86 ? 'rifle_sprint' : 'rifle_run';
       setAraAction(want, 0.16, 1);
     } else {
       setAraAction(aiming ? 'rifle_aim' : 'rifle_idle', 0.18, 1);
@@ -1679,7 +1679,7 @@
     }
 
     var hip = bodyParts;
-    var maxSpd = SPEED * charSpeed * boostMult;
+    var maxSpd = SPEED * charSpeed * boostMult * (P.petSpeed || 1);
 
     // ---- human gait state: stride phase, run amount, ground blend, aim blend
     var runTarget = onGround ? clamp(speedH / (maxSpd * 0.8), 0, 1.15) : 0;
@@ -2362,7 +2362,7 @@
 
   function physics(dt, wishX, wishZ, wishLen) {
     var v = P.vel;
-    var SPD = SPEED * charSpeed * boostMult;
+    var SPD = SPEED * charSpeed * boostMult * (P.petSpeed || 1);
     // horizontal velocity toward target
     var tx = wishX * SPD, tz = wishZ * SPD;
     var ax = tx - v.x, az = tz - v.z;
@@ -2664,7 +2664,7 @@
     landDip = Math.max(0, landDip - dt * 0.7 - landDip * dt * 8);
 
     var speed = Math.sqrt(P.vel.x * P.vel.x + P.vel.z * P.vel.z);
-    var targetAmp = onGround ? Math.min(1, speed / (SPEED * charSpeed * boostMult)) : 0;
+    var targetAmp = onGround ? Math.min(1, speed / (SPEED * charSpeed * boostMult * (P.petSpeed || 1))) : 0;
     bobAmp += (targetAmp - bobAmp) * Math.min(1, dt * 10);
     if (onGround) bobPhase += dt * speed * 1.45;
     roll += ((-mxIn * 0.014) - roll) * Math.min(1, dt * 8);
