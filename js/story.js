@@ -106,6 +106,25 @@
     'The four laugh. Then someone gets a countdown anyway.'
   ];
 
+  // The hidden ending: winning the show means becoming an appliance.
+  // Every appliance you destroyed all season was a former champion.
+  var APPLIANCE_ENDING = [
+    'You cleared the Hearth. The crowd roars. The podium lights up.',
+    'Rook: "We won. We actually won."',
+    'Vega: "Wait. Look at the trophies behind the win screen."',
+    '...',
+    'Each trophy has a name. A date. A kill count.',
+    'Each one matches someone you killed this season.',
+    'Brick: "...They won too."',
+    'Mara: "The prizes are people. Retired. Repurposed. Kept in service."',
+    'Rook: "We are not the first to stand here. We are the next to be shelved."',
+    'The podium hums. A chassis slides out. A nameplate waits.',
+    'It has your name on it.',
+    '...',
+    'The Hearth does not let anyone leave.',
+    'It only changes what you are for.'
+  ];
+
   // ---------------------------------------------------------------- state
   var curChapter = null;
   var lineIdx = 0;
@@ -222,6 +241,18 @@
       i++;
     }, 900);
   }
+  function showApplianceEnding() {
+    if (!dlgEl) return;
+    curChapter = null;
+    dlgEl.textContent = '';
+    if (titleEl) { actEl.textContent = 'FINAL REVELATION'; titleEl.textContent = 'THE PRIZE'; titleEl.style.opacity = '1'; }
+    var i = 0;
+    var t = setInterval(function () {
+      if (i >= APPLIANCE_ENDING.length) { clearInterval(t); return; }
+      dlgEl.textContent += (i ? '\n' : '') + APPLIANCE_ENDING[i];
+      i++;
+    }, 1100);
+  }
 
   // ---------------------------------------------------------------- wiring
   function init() {
@@ -246,7 +277,10 @@
       });
       VA.bus.on('gameover', function () {
         if (!isAdv()) return;
-        showEnding();
+        // Show the hidden appliance ending if the player reached wave 8+.
+        var w = (VA.state && VA.state.wave) || 0;
+        if (w >= 8) showApplianceEnding();
+        else showEnding();
       });
     }
   }
