@@ -142,9 +142,10 @@
   var petRoot = null, petEye = null, petRing = null, petRots = [];
   var petPos = new THREE.Vector3(), petCd = 1.5, petBeam = null, petBeamLife = 0, petAccent = 0xffd23f;
   var petStacks = 0, petSpin = 0, petPets = 0;
+  var petHitPoint = new THREE.Vector3(), petAccentHex = 0xffd23f;
 
-  // enemy hit accumulation (reused)
-  var hitEnemies = [], hitDmg = [], hitPts = [];
+  // enemy hit accumulation (reused, never allocates per shot once warm)
+  var hitEnemies = [], hitDmg = [], hitPts = [], hitCount = 0;
 
   // third-person view: body rig, world-held guns, shoulder camera
   var bodyRoot = null, bodyParts = {}, worldGuns = [], worldMuzzles = [], worldFlashes = [];
@@ -477,6 +478,7 @@
     if (!petRoot || !petEye) return;
     petAccent = (ch && ch.accent) || '#ffd23f';
     var hx = new THREE.Color(petAccent).getHex();
+    petAccentHex = hx;
     petEye.material.color.setHex(hx).convertSRGBToLinear();
     if (petBeam) petBeam.material.color.setHex(hx).convertSRGBToLinear();
   }
@@ -568,8 +570,8 @@
     // At 4 links the zap also arcs to one more enemy.
     petCd = Math.max(0.9, 2.2 - petStacks * 0.3);
     var hy = best.pos.y + (best.height || 1.5) * 0.6;
-    var accHex = new THREE.Color(petAccent).getHex();
-    try { best.takeDamage(10 + petStacks * 4, new THREE.Vector3(best.pos.x, hy, best.pos.z)); } catch (err) { /* ignore */ }
+    var accHex = petAccentHex;
+    try { best.takeDamage(10 + petStacks * 4, petHitPoint.set(best.pos.x, hy, best.pos.z)); } catch (err) { /* ignore */ }
     if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(best.pos.x, hy, best.pos.z, accHex, 8 + petStacks * 2);
     var bp = petBeam.geometry.attributes.position;
     bp.setXYZ(0, petPos.x, petPos.y, petPos.z);
@@ -586,7 +588,7 @@
       }
       if (second) {
         var sy2 = second.pos.y + (second.height || 1.5) * 0.6;
-        try { second.takeDamage(16, new THREE.Vector3(second.pos.x, sy2, second.pos.z)); } catch (err) { /* ignore */ }
+        try { second.takeDamage(16, petHitPoint.set(second.pos.x, sy2, second.pos.z)); } catch (err) { /* ignore */ }
         if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(second.pos.x, sy2, second.pos.z, accHex, 12);
         bp.setXYZ(2, second.pos.x, sy2, second.pos.z);
         chained = true;
@@ -603,7 +605,7 @@
   P.petDrone = function () {
     if (!petRoot || !(VA.state && VA.state.playing) || P.dead) return 0;
     petSpin = 0.7; petPets++;
-    if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(petPos.x, petPos.y, petPos.z, new THREE.Color(petAccent).getHex(), 10);
+    if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(petPos.x, petPos.y, petPos.z, petAccentHex, 10);
     return petPets;
   };
 
@@ -2426,7 +2428,7 @@
     var mx = tmpV.x, my = tmpV.y, mzz = tmpV.z;
 
     var enemies = VA.enemies || [];
-    hitEnemies.length = 0; hitDmg.length = 0; hitPts.length = 0;
+    hitCount = 0;
     var burst = VA.World && VA.World.spawnBurst;
 
     for (var p = 0; p < w.pellets; p++) {
@@ -2455,9 +2457,14 @@
       var ex = ox + dx * endD, ey = oy + dy * endD, ez = oz + dz * endD;
 
       if (bestE) {
-        var idx = hitEnemies.indexOf(bestE);
+        var idx = -1;
+        for (var hi = 0; hi < hitCount; hi++) if (hitEnemies[hi] === bestE) { idx = hi; break; }
         if (idx < 0) {
-          hitEnemies.push(bestE); hitDmg.push(w.damage); hitPts.push(new THREE.Vector3(ex, ey, ez));
+          idx = hitCount++;
+          hitEnemies[idx] = bestE; hitDmg[idx] = w.damage;
+          var hpt = hitPts[idx];
+          if (!hpt) hpt = hitPts[idx] = new THREE.Vector3();
+          hpt.set(ex, ey, ez);
         } else {
           hitDmg[idx] += w.damage;
         }
@@ -2469,7 +2476,7 @@
       if (tracers.length) spawnTracer(mx, my, mzz, ex, ey, ez, w);
     }
 
-    for (var k = 0; k < hitEnemies.length; k++) {
+    for (var k = 0; k < hitCount; k++) {
       var en = hitEnemies[k];
       if (en.dead) continue;
       try { en.takeDamage(hitDmg[k], hitPts[k]); } catch (err) { /* never throw in frame loop */ }

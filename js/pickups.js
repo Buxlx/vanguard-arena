@@ -608,10 +608,24 @@
     }
   }
 
+  // Build a small reserve of each kind up front, so drops during combat reuse
+  // pooled models instead of allocating and attaching new ones mid-fight.
+  function prewarm() {
+    var g = ensureGroup(), k, i;
+    for (k = 0; k < KINDS.length; k++) {
+      for (i = 0; i < 2; i++) {
+        var p = makePickup(KINDS[k]);
+        g.add(p.holder);
+        release(p);
+      }
+    }
+  }
+
   function init() {
     if (inited) return;
     inited = true;
     ensureGroup();
+    prewarm();
     if (VA.bus) {
       VA.bus.on('killed', onKilled);
       VA.bus.on('wave', onWave);
