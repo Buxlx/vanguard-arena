@@ -152,13 +152,13 @@
     root.appendChild(ban);
     // dialogue box (bottom)
     var box = document.createElement('div');
-    box.style.cssText = 'position:absolute;bottom:6%;left:50%;transform:translateX(-50%);width:min(720px,88vw);background:rgba(10,12,24,.78);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:14px 18px;color:#fff;pointer-events:auto;backdrop-filter:blur(4px);';
+    box.style.cssText = 'position:absolute;bottom:6%;left:50%;transform:translateX(-50%);width:min(720px,88vw);background:rgba(10,12,24,.78);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:14px 18px;color:#fff;pointer-events:none;backdrop-filter:blur(4px);';
     dlgEl = document.createElement('div');
     dlgEl.style.cssText = 'font-size:15px;line-height:1.5;min-height:42px;white-space:pre-wrap;';
     box.appendChild(dlgEl);
     hintEl = document.createElement('div');
     hintEl.style.cssText = 'font-size:11px;color:#aaa;margin-top:6px;text-align:right;';
-    hintEl.textContent = 'Click or press Space to advance';
+    hintEl.textContent = 'Press Space to advance';
     box.appendChild(hintEl);
     root.appendChild(box);
     // objective (top right)
