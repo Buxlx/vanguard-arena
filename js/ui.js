@@ -519,11 +519,12 @@
   }
 
   // ---------------------------------------------------------------- home: mode + operator pickers
-  var MODE_COL = { survival: ['#19d3c5', 'rgba(25,211,197,.35)'], blitz: ['#ff5d5d', 'rgba(255,93,93,.35)'], bossrush: ['#8a5cff', 'rgba(138,92,255,.45)'] };
+  var MODE_COL = { survival: ['#19d3c5', 'rgba(25,211,197,.35)'], blitz: ['#ff5d5d', 'rgba(255,93,93,.35)'], bossrush: ['#8a5cff', 'rgba(138,92,255,.45)'], adventure: ['#ffd23f', 'rgba(255,210,63,.45)'] };
   var MODE_ICON = {
     survival: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" fill="#19d3c5" stroke="#14102b" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="#14102b" stroke-width="2.2" stroke-linecap="round"/>',
     blitz: '<path d="M13.5 2L4.5 13.5h6L9.5 22l10-12.5h-6.3z" fill="#ffd23f" stroke="#14102b" stroke-width="2" stroke-linejoin="round"/>',
-    bossrush: '<path d="M4 18l-1-11 5 4 4-7 4 7 5-4-1 11z" fill="#ff5d5d" stroke="#14102b" stroke-width="2" stroke-linejoin="round"/><circle cx="8.6" cy="14" r="1.2" fill="#14102b"/><circle cx="15.4" cy="14" r="1.2" fill="#14102b"/>'
+    bossrush: '<path d="M4 18l-1-11 5 4 4-7 4 7 5-4-1 11z" fill="#ff5d5d" stroke="#14102b" stroke-width="2" stroke-linejoin="round"/><circle cx="8.6" cy="14" r="1.2" fill="#14102b"/><circle cx="15.4" cy="14" r="1.2" fill="#14102b"/>',
+    adventure: '<path d="M5 4h11a2 2 0 0 1 2 2v13a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1z" fill="#ffd23f" stroke="#14102b" stroke-width="2" stroke-linejoin="round"/><path d="M7 8h8M7 11h8M7 14h5" stroke="#14102b" stroke-width="1.6" stroke-linecap="round"/>'
   };
   var homeMode = {}, homeOp = {}, snapMode, snapOp;
   function shade(hex, amt) {

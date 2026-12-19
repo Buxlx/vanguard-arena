@@ -333,27 +333,139 @@
         }
         var tmesh = new THREE.Mesh(tg, e.mergedMat);
         tmesh.castShadow = false; tmesh.receiveShadow = false; tmesh.frustumCulled = false;
+        tmesh.userData.enemyMerged = 'toon';
         G.add(tmesh);
         e.mergedGeos.push(tg);
+        e.mergedMeshes.push(tmesh);
       }
       if (basicB.p.length) {
         var bg = batchGeo(basicB);
         var bmesh = new THREE.Mesh(bg, mergedBasicMat());
         bmesh.frustumCulled = false;
+        bmesh.userData.enemyMerged = 'basic';
         G.add(bmesh);
         e.mergedGeos.push(bg);
+        e.mergedMeshes.push(bmesh);
       }
       if (outB.p.length) {
         var og = batchGeo(outB);
         var omesh = new THREE.Mesh(og, VA.outlineMat(0.04));
         omesh.frustumCulled = false;
+        omesh.userData.enemyMerged = 'outline';
         G.add(omesh);
         e.mergedGeos.push(og);
+        e.mergedMeshes.push(omesh);
       }
       for (var ri = 0; ri < remove.length; ri++) if (remove[ri].parent) remove[ri].parent.remove(remove[ri]);
     }
     bakeGroup(root);
     root.updateMatrixWorld(true);
+  }
+
+  // ------------------------------------------------------ instanced enemy bodies
+  // Enemies of one kind share the same merged body slots. Draw them through
+  // one InstancedMesh per slot instead of one mesh per enemy. The per-enemy
+  // groups stay in place (hidden) so walk, bob and death animations still
+  // build their world matrices, and those matrices are copied into the batch.
+  var INST_CAP = 64;
+  var instGroups = {};
+  var INST_TOON = null, INST_OUTLINE = null;
+  var _instWhite = new THREE.Color(1, 1, 1);
+  function instToonMat() {
+    if (!INST_TOON) {
+      INST_TOON = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true });
+      INST_TOON.toneMapped = false;
+    }
+    return INST_TOON;
+  }
+  function instOutlineMat() {
+    if (!INST_OUTLINE) {
+      INST_OUTLINE = new THREE.ShaderMaterial({
+        uniforms: { uThick: { value: 0.04 }, uColor: { value: new THREE.Color(0x14102b) } },
+        vertexShader: [
+          'uniform float uThick;',
+          'void main(){',
+          '  mat4 M = modelMatrix;',
+          '#ifdef USE_INSTANCING',
+          '  M = modelMatrix * instanceMatrix;',
+          '#endif',
+          '  vec3 s = vec3(length(M[0].xyz), length(M[1].xyz), length(M[2].xyz));',
+          '  vec3 off = normal * uThick / max(s, vec3(0.0001));',
+          '  gl_Position = projectionMatrix * viewMatrix * M * vec4(position + off, 1.0);',
+          '}'
+        ].join('\n'),
+        fragmentShader: 'uniform vec3 uColor; void main(){ gl_FragColor = vec4(uColor, 1.0); }',
+        side: THREE.BackSide,
+        fog: false
+      });
+    }
+    return INST_OUTLINE;
+  }
+  function registerInstEnemy(e) {
+    if (!VA.scene || !e.mergedMeshes || !e.mergedMeshes.length) return;
+    if (e.kind === 'bagel') return; // sesame seed geometry is random per build
+    var group = instGroups[e.kind];
+    if (!group) {
+      group = instGroups[e.kind] = { kind: e.kind, slots: [], members: [] };
+      for (var i = 0; i < e.mergedMeshes.length; i++) {
+        var mm = e.mergedMeshes[i], type = mm.userData.enemyMerged;
+        if (!type) continue;
+        var geo = mm.geometry.clone();
+        var mat = type === 'toon' ? instToonMat() : (type === 'basic' ? mergedBasicMat() : instOutlineMat());
+        var im = new THREE.InstancedMesh(geo, mat, INST_CAP);
+        im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        im.frustumCulled = false;
+        im.castShadow = false; im.receiveShadow = false;
+        if (type === 'toon') {
+          // r128 sizes instanceColor from im.count, so set colors before zeroing count.
+          im.setColorAt(0, _instWhite);
+          var ca = im.instanceColor.array;
+          for (var ci = 0; ci < ca.length; ci += 3) { ca[ci] = 1; ca[ci + 1] = 1; ca[ci + 2] = 1; }
+          im.instanceColor.needsUpdate = true;
+        }
+        im.count = 0;
+        VA.scene.add(im);
+        group.slots.push({ type: type, batch: im, color: type === 'toon' });
+      }
+      if (!group.slots.length) return;
+    }
+    if (e.mergedMeshes.length !== group.slots.length) return;
+    for (var j = 0; j < e.mergedMeshes.length; j++) e.mergedMeshes[j].visible = false;
+    e.instGroup = group;
+    group.members.push(e);
+  }
+  function unregisterInstEnemy(e) {
+    var g = e.instGroup;
+    if (!g) return;
+    e.instGroup = null;
+    var i = g.members.indexOf(e);
+    if (i >= 0) { g.members[i] = g.members[g.members.length - 1]; g.members.pop(); }
+    if (!g.members.length) {
+      for (var s = 0; s < g.slots.length; s++) g.slots[s].batch.count = 0;
+    }
+  }
+  function updateInstancedEnemies() {
+    for (var kind in instGroups) {
+      var g = instGroups[kind];
+      var n = 0;
+      for (var mi = 0; mi < g.members.length && n < INST_CAP; mi++) {
+        var e = g.members[mi];
+        e.mesh.updateMatrixWorld(true);
+        var ms = e.mergedMeshes;
+        for (var si = 0; si < g.slots.length; si++) {
+          var slot = g.slots[si];
+          slot.batch.setMatrixAt(n, ms[si].matrixWorld);
+          if (slot.color) slot.batch.setColorAt(n, e.mergedMat ? e.mergedMat.color : _instWhite);
+        }
+        n++;
+      }
+      for (var sj = 0; sj < g.slots.length; sj++) {
+        var b = g.slots[sj].batch;
+        b.count = n;
+        b.instanceMatrix.needsUpdate = true;
+        if (g.slots[sj].color && b.instanceColor) b.instanceColor.needsUpdate = true;
+      }
+    }
   }
 
   // ---------------------------------------------------------------- builders
@@ -390,7 +502,7 @@
       parts: {},
       barT: 0, bar: null, accI: [], accPh: Math.random() * 6.28,
       stun: 0, fly: false, gen: o.gen || 0, size: sz, own: [], cd2: 0, stars: null,
-      mergedGeos: [], mergedMat: null, mergedTint: null,
+      mergedGeos: [], mergedMeshes: [], instGroup: null, mergedMat: null, mergedTint: null,
       takeDamage: null
     };
     e.takeDamage = function (amount, hitPoint) {
@@ -922,6 +1034,7 @@
     BUILD[kind](e);
     try { mergeEnemyVisual(e); } catch (mergeErr) { if (window.console) console.warn('enemy merge skipped', mergeErr); }
     applyChibiSquash(e);
+    try { registerInstEnemy(e); } catch (instErr) { if (window.console) console.warn('enemy instancing skipped', instErr); }
     // Warden: a rare gold elite from wave 4 on. It has a shield that absorbs
     // damage, regenerates after 3 s without hits, and stuns the enemy when broken.
     if (!o.gen && wardenBudget > 0 && !BOSS[kind] && kind !== 'oven' && kind !== 'jelly' && Math.random() < 0.35) {
@@ -964,7 +1077,7 @@
     var m = null;
     try { m = VA.MODES && VA.profile ? VA.MODES[VA.profile.mode] : null; } catch (err) { m = null; }
     curMode = m && m.id ? m.id : (VA.profile && VA.profile.mode) || 'survival';
-    if (curMode !== 'blitz' && curMode !== 'bossrush') curMode = 'survival';
+    if (curMode !== 'blitz' && curMode !== 'bossrush' && curMode !== 'adventure') curMode = 'survival';
     scoreMult = m && typeof m.scoreMult === 'number' ? m.scoreMult : 1;
     if (curMode === 'blitz') { spawnGap = 0.2; wavePause = 1.5; maxAlive = 22; }
     else { spawnGap = SPAWN_GAP; wavePause = WAVE_PAUSE; maxAlive = MAX_ALIVE; }
@@ -1059,23 +1172,26 @@
   }
 
   // ---------------------------------------------------------------- projectiles
+  // Pooled projectile state plus shared InstancedMesh batches. Every live shot
+  // draws in at most four calls (core, glow, toast crust, toast filling).
+  var projCore = null, projGlow = null, projToastA = null, projToastB = null;
+  var _pjM = new THREE.Matrix4(), _pjP = new THREE.Vector3(), _pjQ = new THREE.Quaternion(), _pjS = new THREE.Vector3(), _pjE = new THREE.Euler(), _pjQ2 = new THREE.Quaternion();
   function initProjectiles() {
+    function batch(geo, mat) {
+      var im = new THREE.InstancedMesh(geo, mat, 32);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.frustumCulled = false;
+      im.castShadow = false; im.receiveShadow = false;
+      im.count = 0;
+      VA.scene.add(im);
+      return im;
+    }
+    projCore = batch(G.sphereLo, M.proj);
+    projGlow = batch(G.sphereLo, M.projGlow);
+    projToastA = batch(G.box, M.toastCrust);
+    projToastB = batch(G.box, M.toastIn);
     for (var i = 0; i < 24; i++) {
-      var g = new THREE.Group();
-      var core = new THREE.Mesh(G.sphereLo, M.proj);
-      core.scale.set(0.2, 0.2, 0.2);
-      var glow = new THREE.Mesh(G.sphereLo, M.projGlow);
-      glow.scale.set(0.42, 0.42, 0.42);
-      g.add(core); g.add(glow);
-      var toast = new THREE.Group();
-      var tc = new THREE.Mesh(G.box, M.toastCrust); tc.scale.set(0.55, 0.6, 0.1);
-      var ti = new THREE.Mesh(G.box, M.toastIn); ti.scale.set(0.42, 0.46, 0.11);
-      toast.add(tc); toast.add(ti);
-      toast.visible = false;
-      g.add(toast);
-      g.visible = false;
-      VA.scene.add(g);
-      proj.push({ m: g, glow: glow, core: core, toast: toast, isToast: false, on: false, x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, spd: 12, life: 0, dmg: 14 });
+      proj.push({ on: false, x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, spd: 12, life: 0, dmg: 14, isToast: false, tRotY: 0, tRotZ: 0 });
     }
   }
 
@@ -1089,19 +1205,17 @@
     p.x = x; p.y = y; p.z = z;
     p.spd = isToast ? 13 : 12; p.life = 4; p.dmg = (isToast ? 16 : 14) * dif().dmg; p.on = true;
     p.isToast = !!isToast;
-    p.toast.visible = p.isToast; p.core.visible = !p.isToast; p.glow.visible = !p.isToast;
-    p.m.position.set(x, y, z);
-    p.m.visible = true;
+    p.tRotY = 0; p.tRotZ = 0;
   }
 
   function killProjectile(p, withBurst) {
     p.on = false;
-    p.m.visible = false;
     if (withBurst) burst(p.x, p.y, p.z, 0xffb347, 6);
   }
 
   function updateProjectiles(dt) {
     var P = VA.Player;
+    var nBody = 0, nToast = 0;
     for (var i = 0; i < proj.length; i++) {
       var p = proj[i];
       if (!p.on) continue;
@@ -1122,15 +1236,37 @@
           continue;
         }
       }
-      p.m.position.set(p.x, p.y, p.z);
-      var s = 1 + 0.2 * Math.sin(T * 25 + i);
-      p.glow.scale.set(0.42 * s, 0.42 * s, 0.42 * s);
-      if (p.isToast) { p.toast.rotation.z += dt * 9; p.toast.rotation.y += dt * 5; }
+      if (p.isToast) {
+        p.tRotZ += dt * 9; p.tRotY += dt * 5;
+        _pjQ2.setFromEuler(_pjE.set(0, p.tRotY, p.tRotZ));
+        _pjP.set(p.x, p.y, p.z);
+        _pjM.compose(_pjP, _pjQ2, _pjS.set(0.55, 0.6, 0.1));
+        projToastA.setMatrixAt(nToast, _pjM);
+        _pjM.compose(_pjP, _pjQ2, _pjS.set(0.42, 0.46, 0.11));
+        projToastB.setMatrixAt(nToast, _pjM);
+        nToast++;
+      } else {
+        var s = 1 + 0.2 * Math.sin(T * 25 + i);
+        _pjP.set(p.x, p.y, p.z);
+        _pjQ.identity();
+        _pjM.compose(_pjP, _pjQ, _pjS.set(0.2, 0.2, 0.2));
+        projCore.setMatrixAt(nBody, _pjM);
+        _pjM.compose(_pjP, _pjQ, _pjS.set(0.42 * s, 0.42 * s, 0.42 * s));
+        projGlow.setMatrixAt(nBody, _pjM);
+        nBody++;
+      }
     }
+    projCore.count = nBody; projGlow.count = nBody;
+    projToastA.count = nToast; projToastB.count = nToast;
+    projCore.instanceMatrix.needsUpdate = true;
+    projGlow.instanceMatrix.needsUpdate = true;
+    projToastA.instanceMatrix.needsUpdate = true;
+    projToastB.instanceMatrix.needsUpdate = true;
   }
 
   function clearProjectiles() {
-    for (var i = 0; i < proj.length; i++) { proj[i].on = false; proj[i].m.visible = false; }
+    for (var i = 0; i < proj.length; i++) proj[i].on = false;
+    if (projCore) { projCore.count = 0; projGlow.count = 0; projToastA.count = 0; projToastB.count = 0; }
   }
 
   // ---------------------------------------------------------------- grenade effects: stun stars, fire zones, blast
@@ -1957,6 +2093,7 @@
     P.blob.rotation.z = Math.sin(T * 4 + e.ph) * 0.05 * mv;
   }
 
+  E.spawn = spawnEnemy;
   E.split = function (e) {
     var cx = Math.cos(e.yaw), cz = -Math.sin(e.yaw);
     for (var s = -1; s <= 1; s += 2) {
@@ -2643,6 +2780,7 @@
     if (inited) { clearBars(); clearFx(); clearProjectiles(); clearZones(); clearLobs(); }
     queue.length = 0; qi = 0;
     mode = 'idle'; active = false; waveNo = 0; lastLeft = -1; wardenBudget = 0;
+    updateInstancedEnemies();
   };
 
   function clearZones() {
@@ -2650,6 +2788,7 @@
   }
 
   function disposeEnemy(e) {
+    unregisterInstEnemy(e);
     if (e.wardenRing && e.wardenRing.material) { try { e.wardenRing.material.dispose(); } catch (x) { /* ignore */ } }
     if (e.mesh && e.mesh.parent) e.mesh.parent.remove(e.mesh);
     for (var i = 0; i < e.mats.length; i++) { try { e.mats[i].dispose(); } catch (x) { /* ignore */ } }
@@ -2766,6 +2905,7 @@
       }
     }
 
+    updateInstancedEnemies();
     updateBars(list, dt);
     updateFx(dt);
     updateProjectiles(dt);

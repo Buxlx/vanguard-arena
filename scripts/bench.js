@@ -16,6 +16,7 @@ window.__vaBenchResult = (async function () {
   var warmupMs = opts.warmupMs === undefined ? 2000 : opts.warmupMs;
   var sampleMs = opts.sampleMs === undefined ? 3000 : opts.sampleMs;
   var includeFiring = opts.includeFiring !== false;
+  var includeEnemies = opts.includeEnemies !== false;
   var VA = window.VA;
   if (!VA || !VA.Player || !VA.Enemies || !VA.renderer) {
     throw new Error('Vanguard Arena is not ready');
@@ -81,6 +82,24 @@ window.__vaBenchResult = (async function () {
   var p2 = pos();
   report.moving.position = { start: p1, end: p2 };
   report.moving.moved = +Math.hypot(p2.x - p1.x, p2.z - p1.z).toFixed(2);
+  if (includeEnemies && VA.Enemies.spawn) {
+    // Fixed enemy mix for repeatable combat samples.
+    VA.Game.start();
+    VA.Enemies.clear(); VA.Enemies.stop();
+    if (VA.Pickups && VA.Pickups.clear) VA.Pickups.clear();
+    var mix = [
+      ['bumbler', 4, 3], ['bumbler', -4, 3], ['bumbler', 6, 5], ['bumbler', -6, 5],
+      ['gunner', 7, 1], ['gunner', -7, 1],
+      ['zoomkin', 2, 0], ['zoomkin', -2, 0],
+      ['lampwick', 0, 4], ['mortar', 9, 4], ['gauze', -9, 4], ['jelly', 0, 1]
+    ];
+    for (var mi = 0; mi < mix.length; mi++) {
+      try { VA.Enemies.spawn(mix[mi][0], null, mix[mi][1], mix[mi][2]); } catch (err) { /* ignore */ }
+    }
+    await wait(1200);
+    report.enemies = await sample(sampleMs, 'fire');
+    report.enemies.count = VA.enemies.length;
+  }
   console.log('[bench] ' + JSON.stringify(report));
   return report;
 })();

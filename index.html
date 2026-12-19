@@ -98,7 +98,8 @@
     VA.MODES = {
       survival: { id: 'survival', label: 'SURVIVAL', desc: 'Endless waves. Easy enemies first, tougher ones later.', scoreMult: 1 },
       blitz: { id: 'blitz', label: 'BLITZ', desc: 'Fast swarms, short breaks, double score.', scoreMult: 2 },
-      bossrush: { id: 'bossrush', label: 'BOSS RUSH', desc: 'A boss every wave, with extra loot.', scoreMult: 1.5 }
+      bossrush: { id: 'bossrush', label: 'BOSS RUSH', desc: 'A boss every wave, with extra loot.', scoreMult: 1.5 },
+      adventure: { id: 'adventure', label: 'ADVENTURE', desc: 'A story campaign. Four acts. The Hearth has secrets.', scoreMult: 1.2 }
     };
     VA.GRENADES = { frag: { label: 'FRAG', color: '#ff5d5d' }, stun: { label: 'STUN', color: '#8a5cff' }, fire: { label: 'FIRE', color: '#ff9f1c' } };
     var PKEY = 'va_profile_v1';
@@ -148,6 +149,8 @@
 <script src="js/enemies.js"></script>
 <script src="js/pickups.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/juice.js"></script>
+<script src="js/story.js"></script>
 <script>
   (function () {
     var boot = document.getElementById('boot');
@@ -171,18 +174,22 @@
 
     var last = performance.now();
     function frame(now) {
-      var dt = Math.min(0.05, (now - last) / 1000);
+      var realDt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      VA.clock.time += dt;
+      var gameDt = realDt;
+      if (VA.Juice && VA.Juice.scaleDt) gameDt = VA.Juice.scaleDt(realDt);
+      VA.clock.time += gameDt;
       try {
+        if (VA.Juice && VA.Juice.update) VA.Juice.update(realDt);
+        if (VA.Juice && VA.Juice.updateRings) VA.Juice.updateRings(realDt);
         if (VA.state.playing && !VA.state.paused) {
-          VA.Player.update(dt);
-          VA.Enemies.update(dt);
-          VA.Pickups.update(dt);
+          VA.Player.update(gameDt);
+          VA.Enemies.update(gameDt);
+          VA.Pickups.update(gameDt);
         } else if (!VA.state.playing && VA.Enemies && VA.Enemies.update) {
-          VA.Enemies.update(dt);
+          VA.Enemies.update(gameDt);
         }
-        VA.World.render(dt);
+        VA.World.render(gameDt);
       } catch (e) { console.error('frame error', e); }
       requestAnimationFrame(frame);
     }

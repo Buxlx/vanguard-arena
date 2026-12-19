@@ -1309,6 +1309,9 @@
     mg.setIndex(new (vcount > 65535 ? T.Uint32BufferAttribute : T.Uint16BufferAttribute)(IDX, 1));
     mg.computeBoundingSphere();
     var mm2 = new T.MeshToonMaterial({ color: 0xffffff, map: atlas, vertexColors: true, gradientMap: opts.gradientMap || null });
+    // r128 only skins a mesh when its material has skinning enabled. Newer
+    // three (the lobby viewer) skins by mesh type, so this flag is harmless there.
+    mm2.skinning = true;
     mm2.toneMapped = false;
     var merged = new T.SkinnedMesh(mg, mm2);
     merged.name = 'merged-character';
@@ -2507,6 +2510,7 @@
     bloom = Math.min(w.bloomMax, bloom + w.bloomAdd);
     cooldown = w.interval;
     pumpClock = 0;
+    emit('shot', w.id);
     emitAmmo();
     if (a.mag <= 0 && a.reserve > 0) autoReload = true;
   }
@@ -2646,6 +2650,7 @@
       rollNow + (shake > 0 ? (Math.random() - 0.5) * 0.03 * shake : 0)
     );
     if (curEffectiveView === 'third') thirdPersonCamera(dt, adsK);
+    if (VA.Juice && VA.Juice.applyCamera) VA.Juice.applyCamera(VA.camera, dt);
     updateBody(dt, aiming, !!inp.fire, reloading);
 
     // ---- fov (Player owns camera fov while playing)
@@ -2679,6 +2684,7 @@
           if (reloading && w.perShell) cancelReload();
           if (!reloading) fireWeapon();
         } else if (!reloading) {
+          if (VA.Juice && VA.Juice.sfx && VA.Juice.sfx.empty) VA.Juice.sfx.empty();
           startReload();
         }
       }
