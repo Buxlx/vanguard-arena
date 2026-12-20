@@ -92,7 +92,84 @@
       'Vega: "The fabricator starves. Waves thin."',
       'Rook: "The first enemy I killed... is the last I spare."',
       '... the bumbler sits down and switches itself off.'
-    ], objective: 'Hold the doors. Spare the last bumbler.' }
+    ], objective: 'Hold the doors. Spare the last bumbler.' },
+    17: { act: 'V', title: 'EXTENDED WARRANTY', lines: [
+      'Host: "Welcome back, champions."',
+      'Rook: "We won."',
+      'Host: "You did. That is the trouble with winning. It is a delivery."',
+      'Vega: "Say the prize out loud."',
+      'Host: "Installation. Date is on the paperwork."',
+      'Brick: "Nobody told us there was paperwork."',
+      'Host: "It was in the small print. You signed the small print."',
+      'Mara: "We signed a release form. It was one line."',
+      'Host: "One line is enough. Stoves have one line."',
+      'Rook: "The appliances. The ones that fought us. Who were they?"',
+      'Host: "Winners. Very good winners. Some of the best."',
+      'Vega: "And they remember."',
+      'Host: "Front-loaders never forget."',
+      'Floor Manager: "Would you like to be tagged, or would you like to be difficult?"',
+      'Rook: "Difficult."',
+      'Floor Manager: "I will note that under customer preference."'
+    ], objective: 'Reach the loading dock before the truck is sealed.' },
+    18: { act: 'V', title: 'PARTS AND LABOUR', lines: [
+      'Rook: "You were a champion."',
+      'Technician: "Two seasons ago. Best one I had."',
+      'Vega: "Why are you fixing them instead of fighting us?"',
+      'Technician: "Somebody has to. Also, I like it. You get to stay standing."',
+      'Brick: "You chose this."',
+      'Technician: "I chose the version of this where I have thumbs."',
+      'Mara: "What happens to us after installation?"',
+      'Technician: "You work. The audience runs you. That is the show."',
+      'Rook: "The audience is appliances."',
+      'Technician: "The audience is every appliance. Where do you think the marks come from?"',
+      'Technician: "Parts cage is fine. It is what is in the cage you will not like."',
+      'Rook: "Try me."',
+      'Technician: "Read the number on that plate."',
+      'Rook: "...This is mine."',
+      'Technician: "That is a refurb number. You have had this fight before. Welcome back."',
+      'Mara: "He is not a refurb."',
+      'Technician: "Everyone in the cage is a refurb. I am a refurb. You are a refurb."',
+      'Vega: "Then who is the original?"',
+      'Technician: "Ask the tape."',
+      'Kettle: "He is lying about the tape."',
+      'Technician: "Do not listen to the kettle."'
+    ], objective: 'Cross the Repair Bay without scrapping the witnesses.' },
+    19: { act: 'V', title: 'MODEL YEAR', lines: [
+      'Vega: "That is me."',
+      'Rook: "That is not you. That is a suit with your face."',
+      'Vega: "It moves like me."',
+      'Brick: "It moves better than me. That is worse."',
+      'Season One: "Welcome back. Please step onto your mark."',
+      'Mara: "It is a recording."',
+      'Rook: "It is a recording that is winning."',
+      'Season One: "You are the third version of this finale. The first went badly. The second went worse."',
+      'Brick: "We do not want to see the third."',
+      'Season One: "You do not have to watch. You have to be watched."',
+      'Mara: "The tape. Pull the tape and it stops."',
+      'Season One: "You are the one who signs. You always are. Every version of you signs."',
+      'Rook: "Not this one."',
+      'Season One: "That is what the last one said. We wrote it in the show notes."',
+      'Kettle: "It is lying. It is a recording. It only knows what it was told."',
+      'Host: "Do not listen to the kettle."'
+    ], objective: 'Survive the reel. Pull the master tape.' },
+    20: { act: 'V', title: 'INSTALLATION DAY', lines: [
+      'Host: "One seat left. It is yours. It has always been yours."',
+      'Rook: "You were a champion."',
+      'Host: "Season one. First to win, first to hold the show."',
+      'Mara: "The prize is running it."',
+      'Host: "The prize is being it. I am not standing here. I am installed."',
+      'Vega: "So it is not a punishment."',
+      'Host: "It is a job. It is a good job. Someone has to keep the lights on."',
+      'Brick: "And the new one replaces you."',
+      'Host: "No. Nobody replaces me. They go in the shelves next to me. That is the seat."',
+      'Rook: "Then there is no seat."',
+      'Host: "There is a seat. It is just not the seat you thought."',
+      'Mara: "You want company."',
+      'Host: "I want the show to continue. The company is a bonus."',
+      'Rook: "Turn it off."',
+      'Host: "You cannot. It is not a show with a plug. It is a show with a season."',
+      'Vega: "Then we start a new one."'
+    ], objective: 'Reach the socket. Beat the Host. Make the call.' }
   };
 
   var ENDING_LINES = [
@@ -125,7 +202,75 @@
     'It only changes what you are for.'
   ];
 
+  // Alternate endings beyond the appliance reveal.
+  var PILOT_LIGHT_ENDING = [
+    'The appliance hums once and stops asking to be fixed.',
+    'You have not won. Nobody in this building has ever won.',
+    'But the loop is not the room. The loop is what the room assumes you will do next.',
+    'It assumed wrong, politely, and for once the paperwork did not argue.',
+    'The Hearth cools a degree. That is not a metaphor; you checked the gauge.',
+    'Everyone who was stuck here is still here. They are just not stuck.',
+    'Tomorrow the arena resets, as it always does, and nobody minds as much.'
+  ];
+  var PERPETUAL_ENDING = [
+    'Defeat logged. Outcome: expected.',
+    'The appliance appreciates your consistency. That is the word it uses.',
+    'It offers you a role in the next cycle. Seasonal, unpaid, structurally permanent.',
+    'You accept, because declining was not in the prompt.',
+    'The Hearth does not gloat. It schedules.',
+    'Your name now appears in the maintenance notes, under known component.',
+    'See you next loop. You will recognize it by the furniture.'
+  ];
+  var MODEL_ZERO_ENDING = [
+    'The Hearth was the prototype. The appliance was the recall notice.',
+    'Every loop you ran was a field test, and you were the operator, not the subject.',
+    'That is a kindness, in the way a closure is a kindness.',
+    'It asks whether you would like the cycle ended or merely understood.',
+    'You get one answer. The prompt is timed, which is the only honest thing it has done.',
+    'Either way, it stops calling you a component.',
+    'The lights in the corridor were never lights. They were confirmation.'
+  ];
+  var NO_KILL_ENDING = [
+    'Integrity check complete. Casualties: zero. Records: confused.',
+    'The appliance is not destroyed. It is unplugged, which it considers a demotion.',
+    'Nothing in this arena required finishing, and nobody told you that.',
+    'The Hearth asks who you think you are.',
+    'You say: someone who read the objectives instead of the suggestions.',
+    'It reclassifies you from participant to anomaly. The tone improves considerably.',
+    'The loop continues. It is just stopping being a loop and starting being a place.'
+  ];
+  var SEAT_ENDING = [
+    'One of the four takes the seat. The other three walk out with a clipped warranty.',
+    'The Hearth keeps running. The shelves get one more champion who is awake.',
+    'The Host: "You will be back. Everyone comes back. It is a very good kitchen."'
+  ];
+  var UNPLUG_ENDING = [
+    'Every appliance on the shelves wakes at once.',
+    'The audience floods the kitchen. The facade comes down for good.',
+    'The four leave together. There is no prize anymore.',
+    'There are also no protections. The appliances are loose, and so is the show grammar.',
+    'A new signal, unencrypted: "Tune in?"'
+  ];
+  var WALK_OUT_ENDING = [
+    'You take the tape, take the shelves, and leave the stage quietly.',
+    'The Host stays installed and keeps the lights on alone.',
+    'The Hearth survives as a place. The four win their own bodies.',
+    'It is a deal, not a victory.',
+    'The Host, on the way out: "You will be back. Everyone comes back. It is a very good kitchen."'
+  ];
+
   // ---------------------------------------------------------------- state
+  var kills = 0;
+  var runEnding = null;
+  var secrets = {};
+  var SECRETS = {
+    debug: { title: 'DEBUG MESSAGE', line: 'ROUND_STATE: IDLE // LOOP_INDEX 47 // WARN: resident count 0 (expected 1)' },
+    toaster: { title: 'THE TOASTER REMEMBERS', line: 'Toaster: "You are the fourth to ask. The third one is on the shelf behind you."' },
+    unplugged: { title: 'THE UNPLUGGED ROOM', line: 'Shelved appliances. Brass plaques. A card that says: Now serving. Blank.' },
+    warranty: { title: 'THE WARRANTY CARDS', line: 'Model numbers run in sequence. The last one is the Hearth itself.' },
+    door: { title: 'THE FRONT DOOR', line: 'You knock three times. The door opens inward.' },
+    first: { title: 'THE FIRST CHAMPION', line: 'The house fights as a house. It yields only when you stop.' }
+  };
   var curChapter = null;
   var lineIdx = 0;
   var typing = false;
@@ -230,28 +375,75 @@
     nextLine();
   }
 
-  function showEnding() {
+  function showLines(lines, act, title, delay) {
     if (!dlgEl) return;
     curChapter = null;
-    var i = 0;
+    lineIdx = 0;
     dlgEl.textContent = '';
+    if (titleEl && act) {
+      actEl.textContent = act;
+      titleEl.textContent = title || '';
+      titleEl.style.opacity = '1';
+    }
+    var i = 0;
     var t = setInterval(function () {
-      if (i >= ENDING_LINES.length) { clearInterval(t); return; }
-      dlgEl.textContent += (i ? '\n' : '') + ENDING_LINES[i];
+      if (i >= lines.length) { clearInterval(t); return; }
+      dlgEl.textContent += (i ? '\n' : '') + lines[i];
       i++;
-    }, 900);
+    }, delay || 1000);
   }
-  function showApplianceEnding() {
-    if (!dlgEl) return;
-    curChapter = null;
-    dlgEl.textContent = '';
-    if (titleEl) { actEl.textContent = 'FINAL REVELATION'; titleEl.textContent = 'THE PRIZE'; titleEl.style.opacity = '1'; }
-    var i = 0;
-    var t = setInterval(function () {
-      if (i >= APPLIANCE_ENDING.length) { clearInterval(t); return; }
-      dlgEl.textContent += (i ? '\n' : '') + APPLIANCE_ENDING[i];
-      i++;
-    }, 1100);
+  function showEnding() { showLines(ENDING_LINES, '', '', 900); }
+  function showApplianceEnding() { showLines(APPLIANCE_ENDING, 'FINAL REVELATION', 'THE PRIZE', 1100); }
+
+  // Choose the ending from run state. Some endings need specific triggers.
+  function chooseEnding(wave, score) {
+    if (kills === 0 && wave >= 16) {
+      runEnding = 'no-kill';
+      showLines(NO_KILL_ENDING, 'ANOMALY', 'NOTHING REQUIRED FINISHING', 1000);
+      return;
+    }
+    if (wave >= 20) {
+      // Act V finale: pick among the three final choices by score and secret.
+      if (secrets.first || (score || 0) >= 80000) {
+        runEnding = 'model-zero';
+        showLines(MODEL_ZERO_ENDING, 'SECRET', 'MODEL NUMBER ZERO', 1000);
+      } else if (secrets.warranty) {
+        runEnding = 'walk-out';
+        showLines(WALK_OUT_ENDING, 'ENDING', 'WALK OUT WITH THEM', 1000);
+      } else if (secrets.door) {
+        runEnding = 'unplug';
+        showLines(UNPLUG_ENDING, 'ENDING', 'UNPLUG IT', 1000);
+      } else {
+        runEnding = 'seat';
+        showLines(SEAT_ENDING, 'ENDING', 'TAKE THE SEAT', 1000);
+      }
+      return;
+    }
+    if (wave >= 16) {
+      runEnding = 'pilot-light';
+      showLines(PILOT_LIGHT_ENDING, 'ENDING', 'THE PILOT LIGHT', 1000);
+      return;
+    }
+    if (wave >= 8) {
+      runEnding = 'appliance';
+      showApplianceEnding();
+      return;
+    }
+    if ((score || 0) >= 20000) {
+      runEnding = 'perpetual';
+      showLines(PERPETUAL_ENDING, 'ENDING', 'PERPETUAL WARRANTY', 1000);
+      return;
+    }
+    runEnding = 'base';
+    showEnding();
+  }
+
+  function revealSecret(id) {
+    if (secrets[id]) return;
+    var s = SECRETS[id];
+    if (!s || !isAdv()) return;
+    secrets[id] = true;
+    if (VA.bus && VA.bus.emit) VA.bus.emit('toast', s.title + ': ' + s.line, 0xffd23f);
   }
 
   // ---------------------------------------------------------------- wiring
@@ -261,6 +453,7 @@
       VA.bus.on('start', function () {
         if (!isAdv()) { showRoot(false); return; }
         curChapter = null; lineIdx = 0; completed = false;
+        kills = 0; runEnding = null; secrets = {};
         showRoot(true);
         if (objEl) objEl.textContent = 'OBJECTIVE: Survive.';
         if (dlgEl) dlgEl.textContent = 'Rook: "Welcome to the Hearth, rookies."';
@@ -269,18 +462,24 @@
         if (!isAdv()) return;
         showRoot(true);
         startChapter(n);
+        // Hidden discoveries tied to progress through the Hearth.
+        if (n === 5) revealSecret('unplugged');
+        if (n === 7) revealSecret('toaster');
+        if (n === 10) revealSecret('warranty');
+        if (n === 12) revealSecret('debug');
+        if (n === 15) revealSecret('door');
+        if (n === 19) revealSecret('first');
       });
       VA.bus.on('killed', function (x, y, z, pts) {
         if (!isAdv()) return;
+        kills++;
         // big kill toast
         if (pts && pts >= 1500 && VA.bus.emit) VA.bus.emit('toast', 'BIG KILL', 0xffd23f);
       });
-      VA.bus.on('gameover', function () {
+      VA.bus.on('gameover', function (score, wave) {
         if (!isAdv()) return;
-        // Show the hidden appliance ending if the player reached wave 8+.
-        var w = (VA.state && VA.state.wave) || 0;
-        if (w >= 8) showApplianceEnding();
-        else showEnding();
+        var w = wave || (VA.state && VA.state.wave) || 0;
+        chooseEnding(w, score);
       });
     }
   }
