@@ -241,7 +241,7 @@
       u.y = Math.sin(Math.PI * k) * 2.2;
       if (u.target && u.target.pos) face(u, u.target.pos.x, u.target.pos.z, dt);
       if (u.leapT >= 1) {
-        u.leapT = -1; u.y = 0; u.cd = 2.2;
+        u.leapT = -1; u.y = 0; u.cd = 2.2 / ((Pets.rage || 0) > 0 ? 2 : 1);
         var l = liveEnemies();
         for (var i = 0; i < l.length; i++) {
           var e = l[i]; if (!e || e.dead || !e.pos) continue;
@@ -300,7 +300,7 @@
       bp.setXYZ(0, u.pos.x, ey, u.pos.z); bp.setXYZ(1, tg.pos.x, hy, tg.pos.z); bp.needsUpdate = true;
       beam.visible = true; beam.material.opacity = 0.65 + Math.sin(T * 40) * 0.3;
       u.tickT += dt;
-      if (u.tickT >= 0.25) { u.tickT = 0; hit(tg, 4.5); if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(tg.pos.x, hy, tg.pos.z, 0xff2a3a, 2); }
+      if (u.tickT >= ((Pets.rage || 0) > 0 ? 0.125 : 0.25)) { u.tickT = 0; hit(tg, 4.5); if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(tg.pos.x, hy, tg.pos.z, 0xff2a3a, 2); }
     } else beam.visible = false;
   }
 
@@ -320,7 +320,7 @@
   Pets.update = function (dt) {
     if (!built) build();
     if (!built) return;
-    T += dt;
+    T += dt; if (Pets.rage > 0) Pets.rage = Math.max(0, Pets.rage - dt);
     var on = playing();
     fuzzo.root.visible = gawker.root.visible = on;
     if (!on) { beam.visible = false; updateHud(); return; }

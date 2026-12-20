@@ -25,3 +25,17 @@ Written by Claude as honest brainstorming. Nothing here is tested.
 20. **Daily nightmare**: one random modifier per day (only red enemies, pets half speed, endless Mimics) with a shared score.
 21. **Unlockable plush skins**: swap the pets' colours (white fur with black stripes, blood-red Gawker).
 22. **Flashlight horror mode**: a mode where the arena is nearly black and you only see what your gun light and pet eyes hit.
+
+## Status after round 3 (js/extras.js)
+Built: 14 bandage pickups, 15 pet reactions (Fuzzo shrinks, Gawker throbs at low health, both warn when the Mimic is behind you), 16 pet rage every 10 kills, 17 cracked lens on big hits, 18 low-health heartbeat, 21 plush skins (press K), 22 flashlight mode (press H), plus a white fluff pop on every kill.
+Not built yet: 1-13, 19, 20.
+
+## Round 3 (new brainstorm, none built)
+23. **Pet pat**: hold a key near a pet to calm it; calm pets do 20% more damage.
+24. **Last stand**: at 10% health time slows and both pets lunge at the nearest enemy together.
+25. **Eye contact**: if you stare at a Gawker eye for 2 seconds it blinks and heals you 5.
+26. **Plush graveyard**: killed enemies leave a faded plush toy that stays for the round, so the arena fills with a body count of toys.
+27. **Whisper wave**: before each boss wave the pets whisper warnings; the HUD shows only symbols.
+28. **Mirror Mimic**: the Mimic occasionally appears as a reflection in the floor before it spawns.
+29. **Pet bank**: earn fluff from kills, spend it between rounds on pet upgrades.
+30. **Tape mode**: record your best round as a VHS-grained replay with the Mimic highlighted.
