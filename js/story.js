@@ -275,6 +275,7 @@
   var lineIdx = 0;
   var typing = false;
   var typeTimer = null;
+  var lineTimer = null;
   var objective = '';
   var completed = false;
 
@@ -324,6 +325,15 @@
   }
 
   function showRoot(on) { if (root) root.style.display = on ? 'block' : 'none'; }
+  function hideStory() {
+    if (typeTimer) { clearInterval(typeTimer); typeTimer = null; }
+    if (lineTimer) { clearInterval(lineTimer); lineTimer = null; }
+    typing = false;
+    curChapter = null;
+    if (dlgEl) dlgEl.textContent = '';
+    if (objEl) objEl.textContent = '';
+    showRoot(false);
+  }
 
   // ---------------------------------------------------------------- typewriter
   function typeLine(text) {
@@ -361,6 +371,9 @@
   function startChapter(n) {
     var c = CHAPTERS[n];
     if (!c) return;
+    if (typeTimer) { clearInterval(typeTimer); typeTimer = null; }
+    if (lineTimer) { clearInterval(lineTimer); lineTimer = null; }
+    typing = false;
     curChapter = c;
     lineIdx = 0;
     objective = c.objective;
@@ -377,22 +390,26 @@
 
   function showLines(lines, act, title, delay) {
     if (!dlgEl) return;
+    if (typeTimer) { clearInterval(typeTimer); typeTimer = null; }
+    if (lineTimer) { clearInterval(lineTimer); lineTimer = null; }
+    typing = false;
     curChapter = null;
     lineIdx = 0;
     dlgEl.textContent = '';
+    if (objEl) objEl.textContent = '';
     if (titleEl && act) {
       actEl.textContent = act;
       titleEl.textContent = title || '';
       titleEl.style.opacity = '1';
     }
     var i = 0;
-    var t = setInterval(function () {
-      if (i >= lines.length) { clearInterval(t); return; }
+    lineTimer = setInterval(function () {
+      if (i >= lines.length) { clearInterval(lineTimer); lineTimer = null; return; }
       dlgEl.textContent += (i ? '\n' : '') + lines[i];
       i++;
     }, delay || 1000);
   }
-  function showEnding() { showLines(ENDING_LINES, '', '', 900); }
+  function showEnding() { showLines(ENDING_LINES, 'ENDING', 'THE FAR-FIELD STATION', 900); }
   function showApplianceEnding() { showLines(APPLIANCE_ENDING, 'FINAL REVELATION', 'THE PRIZE', 1100); }
 
   // Choose the ending from run state. Some endings need specific triggers.
@@ -403,16 +420,16 @@
       return;
     }
     if (wave >= 20) {
-      // Act V finale: pick among the three final choices by score and secret.
-      if (secrets.first || (score || 0) >= 80000) {
+      // Act V finale: three final choices, reachable by how you played.
+      if ((score || 0) >= 80000) {
         runEnding = 'model-zero';
         showLines(MODEL_ZERO_ENDING, 'SECRET', 'MODEL NUMBER ZERO', 1000);
-      } else if (secrets.warranty) {
-        runEnding = 'walk-out';
-        showLines(WALK_OUT_ENDING, 'ENDING', 'WALK OUT WITH THEM', 1000);
-      } else if (secrets.door) {
+      } else if (kills >= 100) {
         runEnding = 'unplug';
         showLines(UNPLUG_ENDING, 'ENDING', 'UNPLUG IT', 1000);
+      } else if (kills < 20) {
+        runEnding = 'walk-out';
+        showLines(WALK_OUT_ENDING, 'ENDING', 'WALK OUT WITH THEM', 1000);
       } else {
         runEnding = 'seat';
         showLines(SEAT_ENDING, 'ENDING', 'TAKE THE SEAT', 1000);
@@ -481,6 +498,7 @@
         var w = wave || (VA.state && VA.state.wave) || 0;
         chooseEnding(w, score);
       });
+      VA.bus.on('home', function () { hideStory(); });
     }
   }
 

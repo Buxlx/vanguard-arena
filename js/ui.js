@@ -856,7 +856,7 @@
     snapMode = el('div', 'va-snap', parent);
     snapMode.setAttribute('role', 'radiogroup'); snapMode.setAttribute('aria-label', 'Mode');
     var modes = VA.MODES || {};
-    ['survival', 'blitz', 'bossrush'].forEach(function (k) {
+    ['survival', 'blitz', 'bossrush', 'adventure'].forEach(function (k) {
       var m = modes[k]; if (!m) return;
       var col = MODE_COL[k] || ['#ffd23f', 'rgba(255,210,63,.35)'];
       var card = el('div', 'va-mc', snapMode, '<svg class="ic" viewBox="0 0 24 24">' + (MODE_ICON[k] || '') + '</svg><h4>' + m.label + '</h4><p>' + m.desc + '</p><span class="x">SCORE x' + m.scoreMult + '</span>');
@@ -1117,6 +1117,7 @@
     try { if (VA.Player && VA.Player.hideViewmodel) VA.Player.hideViewmodel(); } catch (e) { console.error(e); }
     if (document.exitPointerLock && document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) { /* ignore */ } }
     els.root.classList.remove('playing');
+    if (VA.bus && VA.bus.emit) VA.bus.emit('home');
     refreshBest();
     showPanel('home');
   }
