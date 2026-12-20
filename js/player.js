@@ -594,7 +594,7 @@
         else petBeam.material.opacity = Math.max(0, petBeamLife / 0.16) * 0.9;
       }
     }
-    var on = !!(VA.state && VA.state.playing) && !P.dead;
+    var on = !!(VA.state && VA.state.playing) && !P.dead && P.droneOwned !== false;
     petRoot.visible = on;
     if (!on) { if (petBeam) petBeam.visible = false; return; }
     var sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
@@ -660,7 +660,7 @@
 
   P.setOvercharge = function (n) { petStacks = Math.max(0, Math.min(4, n | 0)); };
   P.petDrone = function () {
-    if (!petRoot || !(VA.state && VA.state.playing) || P.dead) return 0;
+    if (!petRoot || P.droneOwned === false || !(VA.state && VA.state.playing) || P.dead) return 0;
     petSpin = 0.7; petPets++;
     if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(petPos.x, petPos.y, petPos.z, new THREE.Color(petAccent).getHex(), 10);
     return petPets;

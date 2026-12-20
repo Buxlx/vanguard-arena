@@ -1638,7 +1638,6 @@
       els.left.textContent = '';
       resetCombo();
       var chAcc = (VA.character && VA.character() && VA.character().accent) || '#ffd23f';
-      toast('PET DRONE ONLINE', hexCss(chAcc));
       startLoop();
     });
     bus.on('gameover', function (score, wave) {

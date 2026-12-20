@@ -7,7 +7,7 @@
   var VA = window.VA, P, scene, T = 0;
   var built = false, fuzzo = null, gawker = null, beam = null, rings = [];
   var hud = null, toast = null, toastUntil = 0;
-  var roarCd = 0, stareCd = 0, ROAR_CD = 14, STARE_CD = 16;
+  var own = { fuzzo: false, gawker: false }, roarCd = 0, stareCd = 0, ROAR_CD = 14, STARE_CD = 16;
   var shieldAcc = 0, tick = 0;
 
   function mat(hex, rough, em) {
@@ -116,7 +116,7 @@
     function noMouth(v) { return !(v.z > 0.45 && v.y < 0.12 && v.y > -0.55); }
     strands(body, 2400, 0.46, 0.5, 0.4, 0.1, 0x0c0a10, { pass: noMouth });
     // white scratch stripes: dense white strands on diagonal bands
-    strands(body, 520, 0.47, 0.51, 0.41, 0.12, 0xe6e0e3, { w: 0.012, pass: function (v) { return noMouth(v) && v.z > -0.1 && Math.abs(Math.sin((v.y * 1.1 - v.x * 0.9) * 7)) > 0.93; } });
+    strands(body, 1000, 0.47, 0.51, 0.41, 0.14, 0xe6e0e3, { w: 0.013, pass: function (v) { if (!noMouth(v)) return false; for (var k = -1; k <= 1; k++) { if (Math.abs(v.y - 0.9 * v.x - k * 0.34 + 0.07 * Math.sin(v.x * 34)) < 0.05) return true; } return false; } });
     // grin: dark cavity + two rows of real teeth
     var gr = new THREE.Group(); gr.position.set(0, -0.12, 0.38); body.add(gr); u.grin = gr;
     var cav = new THREE.Mesh(new THREE.CircleGeometry(0.27, 24), new THREE.MeshBasicMaterial({ color: 0x0a0204 })); cav.scale.set(1, 0.42, 1); cav.position.z = 0.012; gr.add(cav);
@@ -211,9 +211,9 @@
   function resetPets() {
     if (!built) return;
     var p = P.pos;
-    fuzzo.pos.set(p.x - 2, 0, p.z + 1.5); gawker.pos.set(p.x + 2, 0, p.z + 1.5);
+    own.fuzzo = own.gawker = false; fuzzo.pos.set(p.x - 2, 0, p.z + 1.5); gawker.pos.set(p.x + 2, 0, p.z + 1.5);
     fuzzo.leapT = -1; fuzzo.cd = 2; gawker.stare = 0; roarCd = 5; stareCd = 5; shieldAcc = 0; tick = 0;
-    P.petSpeed = 1.12;
+    P.petSpeed = 1;
   }
 
   // ------------------------------------------------------------------ HUD
@@ -230,7 +230,7 @@
       b.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); fn(); });
       b.fill = fill; b.txt = txt; hud.appendChild(b); return b;
     }
-    hud.roar = badge('V', 'ROAR', '#ff9f43', roar);
+    hud.roar = badge('Z', 'ROAR', '#ff9f43', roar);
     hud.stare = badge('B', 'STARE', '#ff3b4e', stare);
     document.body.appendChild(hud);
     toast = document.createElement('div');
@@ -250,7 +250,7 @@
   function stunE(e, s) { e.stun = Math.max(e.stun || 0, s); }
 
   function roar() {
-    if (!built || !playing() || roarCd > 0) return;
+    if (!built || !own.fuzzo || !playing() || roarCd > 0) return;
     roarCd = ROAR_CD; fuzzo.roar = 0.6; fuzzo.leapT = -1;
     var l = liveEnemies(), n = 0;
     for (var i = 0; i < l.length; i++) {
@@ -262,7 +262,7 @@
     say('FUZZO ROARS!', '#ffb347');
   }
   function stare() {
-    if (!built || !playing() || stareCd > 0) return;
+    if (!built || !own.gawker || !playing() || stareCd > 0) return;
     stareCd = STARE_CD; gawker.stare = 0.8;
     var fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), l = liveEnemies();
     for (var i = 0; i < l.length; i++) {
@@ -376,12 +376,13 @@
 
   function updateHud() {
     if (!hud) return;
-    hud.style.display = playing() ? 'flex' : 'none';
+    hud.style.display = playing() && (own.fuzzo || own.gawker) ? 'flex' : 'none';
+    hud.roar.style.display = own.fuzzo ? '' : 'none'; hud.stare.style.display = own.gawker ? '' : 'none';
     var a = hud.roar, b = hud.stare;
     a.fill.style.width = (roarCd > 0 ? (1 - roarCd / ROAR_CD) : 1) * 100 + '%';
     b.fill.style.width = (stareCd > 0 ? (1 - stareCd / STARE_CD) : 1) * 100 + '%';
     a.style.opacity = roarCd > 0 ? 0.6 : 1; b.style.opacity = stareCd > 0 ? 0.6 : 1;
-    a.txt.textContent = '[V] ROAR' + (roarCd > 0 ? ' ' + Math.ceil(roarCd) : '');
+    a.txt.textContent = '[Z] ROAR' + (roarCd > 0 ? ' ' + Math.ceil(roarCd) : '');
     b.txt.textContent = '[B] STARE' + (stareCd > 0 ? ' ' + Math.ceil(stareCd) : '');
     if (toastUntil && performance.now() > toastUntil) { toast.style.opacity = 0; toastUntil = 0; }
   }
@@ -392,12 +393,14 @@
     if (!built) return;
     T += dt; if (Pets.rage > 0) Pets.rage = Math.max(0, Pets.rage - dt);
     var on = playing();
-    fuzzo.root.visible = gawker.root.visible = on;
+    fuzzo.root.visible = on && own.fuzzo; gawker.root.visible = on && own.gawker;
     if (!on) { beam.visible = false; updateHud(); return; }
     roarCd = Math.max(0, roarCd - dt); stareCd = Math.max(0, stareCd - dt);
-    updateFuzzo(dt); updateGawker(dt);
+    if (own.fuzzo) updateFuzzo(dt);
+    if (own.gawker) updateGawker(dt); else beam.visible = false;
+    P.petSpeed = own.gawker ? 1.12 : 1;
     // Thick Fur: +1.5 shield per second up to 25
-    if (P.shield < 25) {
+    if (own.fuzzo && P.shield < 25) {
       shieldAcc += dt * 1.5;
       if (shieldAcc >= 1) { var add = Math.floor(shieldAcc); shieldAcc -= add; P.shield = Math.min(25, (P.shield || 0) + add); if (VA.bus && VA.bus.emit) VA.bus.emit('shield', P.shield, P.maxShield || 50); }
     }
@@ -411,12 +414,20 @@
 
   window.addEventListener('keydown', function (e) {
     if (e.repeat) return;
-    if (e.code === 'KeyV') roar(); else if (e.code === 'KeyB') stare();
+    if (e.code === 'KeyZ') roar(); else if (e.code === 'KeyB') stare();
   });
   if (VA.bus && VA.bus.on) {
     VA.bus.on('start', function () { if (built) resetPets(); });
     VA.bus.on('gameover', function () { if (built) { fuzzo.root.visible = gawker.root.visible = false; beam.visible = false; if (hud) hud.style.display = 'none'; } });
   }
+  Pets.unlock = function (name) {
+    if (!built) build(); if (!built || own[name]) return;
+    own[name] = true; var u = name === 'fuzzo' ? fuzzo : gawker;
+    u.pos.set(P.pos.x + (name === 'fuzzo' ? -2 : 2), 0, P.pos.z + 1.5);
+    ringFx(u.pos.x, 0.2, u.pos.z, name === 'fuzzo' ? 0xffa63d : 0xff2a3a, 5, 0.8);
+    if (name === 'fuzzo') roarCd = 3; else stareCd = 3;
+  };
+  Pets.owns = function (n) { return !!own[n]; };
   Pets.roar = roar; Pets.stare = stare;
   Pets.debug = function () { return { fuzzo: fuzzo, gawker: gawker }; };
 })();

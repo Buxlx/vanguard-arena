@@ -80,7 +80,7 @@ npm run camelrun:agent
 - `unreal-claude-v2/` is an uncompiled UE 5.8 C++ sketch, separate from `unreal/VanguardArena`.
 
 ## Pets (`js/pets.js`)
-- **Fuzzo** (striped fuzz monster): Pounce leap-and-slam attack (38 dmg area), passive Thick Fur (slow shield regen), skill **V / ROAR** stuns and damages everything within 10m (14s cooldown).
+- **Fuzzo** (striped fuzz monster): Pounce leap-and-slam attack (38 dmg area), passive Thick Fur (slow shield regen), skill **Z / ROAR** stuns and damages everything within 10m (14s cooldown).
 - **Gawker** (stalk-neck eyeball): Gaze beam (continuous damage on nearest enemy), passive Third Eye (+12% move speed), skill **B / STARE** freezes and hits everything in front (16s cooldown).
 - On mobile, tap the ROAR / STARE badges bottom-left. The existing pet drone is unchanged.
 
@@ -89,3 +89,6 @@ Whole-game dark studio grade (desaturated world, bone-white and blood-red UI, vi
 
 ## Blood (`js/blood.js`)
 Getting hit splatters blood on the screen, which then runs down the lens. Below about half health the screen edge goes wet red and keeps dripping.
+
+## Story and progression (`js/story.js`, `STORY.md`)
+You start alone. Pip the drone joins at wave 2, Gawker at wave 4 and Fuzzo at wave 6, each with a short story card. The Collector speaks at waves 8 and 10. Controls: **F** pat the drone, **B** Gawker's STARE, **Z** Fuzzo's ROAR, **K** plush skins, **H** flashlight mode, **N** original look.
