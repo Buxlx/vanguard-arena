@@ -86,3 +86,6 @@ npm run camelrun:agent
 
 ## Noir Plush look (`js/style.js`)
 Whole-game dark studio grade (desaturated world, bone-white and blood-red UI, vignette, film grain), matching the plush-monster art direction. Press **N** to compare with the original bright look. Ideas: `IDEAS-NOIR.md`.
+
+## Blood (`js/blood.js`)
+Getting hit splatters blood on the screen, which then runs down the lens. Below about half health the screen edge goes wet red and keeps dripping.
