@@ -469,6 +469,18 @@
     var ctrl = els.ctrl = el('div', 'va-ctrl', mc);
     ctrl.style.display = 'none';
     bindPress(hb, function () { ctrl.style.display = ctrl.style.display === 'none' ? '' : 'none'; });
+    var fnote = document.createElement('input');
+    fnote.id = 'va-fridge-note';
+    fnote.type = 'text';
+    fnote.maxLength = 40;
+    fnote.placeholder = 'Leave a note on the fridge (Adventure)';
+    fnote.setAttribute('aria-label', 'Fridge note');
+    fnote.style.cssText = 'pointer-events:auto;width:100%;box-sizing:border-box;margin:6px 0 4px;padding:8px 10px;border-radius:10px;border:2px solid rgba(191,233,255,.4);background:rgba(10,12,24,.7);color:#fff;font-family:inherit;font-size:14px;outline:none;';
+    try { fnote.value = localStorage.getItem('va_fridge_note') || ''; } catch (e) { /* ignore */ }
+    fnote.addEventListener('input', function () {
+      try { localStorage.setItem('va_fridge_note', fnote.value.slice(0, 40)); } catch (e) { /* ignore */ }
+    });
+    mc.appendChild(fnote);
     if (isTouch) {
       el('h3', '', ctrl, 'TOUCH CONTROLS');
       el('ul', '', ctrl,
@@ -519,11 +531,12 @@
   }
 
   // ---------------------------------------------------------------- home: mode + operator pickers
-  var MODE_COL = { survival: ['#19d3c5', 'rgba(25,211,197,.35)'], blitz: ['#ff5d5d', 'rgba(255,93,93,.35)'], bossrush: ['#8a5cff', 'rgba(138,92,255,.45)'], adventure: ['#ffd23f', 'rgba(255,210,63,.45)'] };
+  var MODE_COL = { survival: ['#19d3c5', 'rgba(25,211,197,.35)'], blitz: ['#ff5d5d', 'rgba(255,93,93,.35)'], bossrush: ['#8a5cff', 'rgba(138,92,255,.45)'], unplugged: ['#bfe9ff', 'rgba(191,233,255,.35)'], adventure: ['#ffd23f', 'rgba(255,210,63,.45)'] };
   var MODE_ICON = {
     survival: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z" fill="#19d3c5" stroke="#14102b" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="#14102b" stroke-width="2.2" stroke-linecap="round"/>',
     blitz: '<path d="M13.5 2L4.5 13.5h6L9.5 22l10-12.5h-6.3z" fill="#ffd23f" stroke="#14102b" stroke-width="2" stroke-linejoin="round"/>',
     bossrush: '<path d="M4 18l-1-11 5 4 4-7 4 7 5-4-1 11z" fill="#ff5d5d" stroke="#14102b" stroke-width="2" stroke-linejoin="round"/><circle cx="8.6" cy="14" r="1.2" fill="#14102b"/><circle cx="15.4" cy="14" r="1.2" fill="#14102b"/>',
+    unplugged: '<path d="M9 3v6M15 3v6" stroke="#bfe9ff" stroke-width="2.4" stroke-linecap="round"/><path d="M6 9h12v3a6 6 0 0 1-12 0z" fill="#bfe9ff" stroke="#14102b" stroke-width="2" stroke-linejoin="round"/>',
     adventure: '<path d="M5 4h11a2 2 0 0 1 2 2v13a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1z" fill="#ffd23f" stroke="#14102b" stroke-width="2" stroke-linejoin="round"/><path d="M7 8h8M7 11h8M7 14h5" stroke="#14102b" stroke-width="1.6" stroke-linecap="round"/>'
   };
   var homeMode = {}, homeOp = {}, snapMode, snapOp;
@@ -856,7 +869,7 @@
     snapMode = el('div', 'va-snap', parent);
     snapMode.setAttribute('role', 'radiogroup'); snapMode.setAttribute('aria-label', 'Mode');
     var modes = VA.MODES || {};
-    ['survival', 'blitz', 'bossrush', 'adventure'].forEach(function (k) {
+    ['survival', 'blitz', 'bossrush', 'unplugged', 'adventure'].forEach(function (k) {
       var m = modes[k]; if (!m) return;
       var col = MODE_COL[k] || ['#ffd23f', 'rgba(255,210,63,.35)'];
       var card = el('div', 'va-mc', snapMode, '<svg class="ic" viewBox="0 0 24 24">' + (MODE_ICON[k] || '') + '</svg><h4>' + m.label + '</h4><p>' + m.desc + '</p><span class="x">SCORE x' + m.scoreMult + '</span>');
@@ -1641,6 +1654,7 @@
       resetCombo();
       var chAcc = (VA.character && VA.character() && VA.character().accent) || '#ffd23f';
       toast('PET DRONE ONLINE', hexCss(chAcc));
+      if (VA.profile && VA.profile.mode === 'unplugged') toast('UNPLUGGED - NO REHEAT', '#bfe9ff');
       startLoop();
     });
     bus.on('gameover', function (score, wave) {

@@ -4,7 +4,7 @@ A browser-playable first/third-person shooter preview, built with three.js
 (classic `<script>` tags, no build step, global `VA` namespace). It's a
 stand-in preview for a planned native mobile shooter — graphics styled
 between Fortnite and Apex Legends, original characters, first/third-person
-toggle, multiple weapons and grenades, selectable operators, and four game modes (Survival, Blitz, Boss Rush, Adventure).
+toggle, multiple weapons and grenades, selectable operators, and five game modes (Survival, Blitz, Boss Rush, Unplugged, Adventure).
 
 ## Running it
 

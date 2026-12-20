@@ -2085,7 +2085,7 @@
         }
         if (VA.state && VA.state.playing) {
           emitAmmo();
-          if (killHeal > 0 && !P.dead && P.health < maxHP) {
+          if (killHeal > 0 && !isUnplugged() && !P.dead && P.health < maxHP) {
             P.health = Math.min(maxHP, P.health + killHeal);
             emit('health', P.health, maxHP);
           }
@@ -2783,14 +2783,17 @@
   };
 
   // ---------------------------------------------------------------- healing / effects API
+  function isUnplugged() {
+    try { return !!(VA.profile && VA.profile.mode === 'unplugged'); } catch (e) { return false; }
+  }
   P.healthFull = function () { return P.health >= maxHP - 0.001; };
   P.heal = function (amount) {
-    if (P.dead || !(amount > 0)) return;
+    if (P.dead || !(amount > 0) || isUnplugged()) return;
     var h = Math.min(maxHP, P.health + amount * healMul);
     if (h !== P.health) { P.health = h; emit('health', P.health, maxHP); }
   };
   P.healOverTime = function (total, seconds) {
-    if (P.dead || !(total > 0) || !(seconds > 0)) return;
+    if (P.dead || !(total > 0) || !(seconds > 0) || isUnplugged()) return;
     regenFx.push({ rate: total * healMul / seconds, left: seconds });
     regenActive = true;
     regenSecInt = -1; // force a status emit

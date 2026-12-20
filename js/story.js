@@ -345,6 +345,8 @@
   var kills = 0;
   var collected = [];
   var loopCount = 0;
+  var runActive = false;
+  var fridgeShown = false;
   var runEnding = null;
   var secrets = {};
   var SECRETS = {
@@ -566,6 +568,28 @@
     collected.push(idx);
     if (VA.bus && VA.bus.emit) VA.bus.emit('toast', it.name + ': ' + it.line, 0x39e0d0);
   }
+  function recordDefrost(kind) {
+    try {
+      var prev = localStorage.getItem('va_defrost_pattern') || '';
+      var cnt = parseInt(localStorage.getItem('va_defrost_count') || '0', 10) || 0;
+      cnt = (prev === kind) ? cnt + 1 : 1;
+      localStorage.setItem('va_defrost_pattern', kind);
+      localStorage.setItem('va_defrost_count', String(cnt));
+    } catch (e) { /* ignore */ }
+  }
+  function checkDefrost() {
+    try {
+      var p = localStorage.getItem('va_defrost_pattern') || '';
+      var c = parseInt(localStorage.getItem('va_defrost_count') || '0', 10) || 0;
+      if (c >= 3 && p && !localStorage.getItem('va_defrost_shown_' + p)) {
+        localStorage.setItem('va_defrost_shown_' + p, '1');
+        var line = p === 'lost'
+          ? 'You keep losing the same way. I keep a list. It is short, and you are on it.'
+          : 'You keep leaving the same way. I keep a list. It is short, and you are on it.';
+        if (VA.bus && VA.bus.emit) VA.bus.emit('toast', 'THE FREEZER: ' + line, 0x9fe6ff);
+      }
+    } catch (e) { /* ignore */ }
+  }
 
   // ---------------------------------------------------------------- wiring
   function init() {
@@ -575,6 +599,7 @@
         if (!isAdv()) { showRoot(false); return; }
         curChapter = null; lineIdx = 0; completed = false;
         kills = 0; runEnding = null; secrets = {}; collected = [];
+        runActive = true; fridgeShown = false; checkDefrost();
         try {
           loopCount = (parseInt(localStorage.getItem('va_loop_count') || '0', 10) || 0) + 1;
           localStorage.setItem('va_loop_count', String(loopCount));
@@ -598,6 +623,13 @@
         if (loopCount >= 2 && n === 1 && VA.bus.emit) {
           VA.bus.emit('toast', 'THE TALLY KETTLE: You have run this loop ' + loopCount + ' times. I am not complaining. I am just saying the number keeps going up.', 0xffd23f);
         }
+        if (n === 3 && !fridgeShown) {
+          fridgeShown = true;
+          try {
+            var note = (localStorage.getItem('va_fridge_note') || '').trim();
+            if (note && VA.bus.emit) VA.bus.emit('toast', 'THE FRIDGE: ' + note, 0xbfe9ff);
+          } catch (e) { /* ignore */ }
+        }
       });
       VA.bus.on('killed', function (x, y, z, pts) {
         if (!isAdv()) return;
@@ -607,10 +639,14 @@
       });
       VA.bus.on('gameover', function (score, wave) {
         if (!isAdv()) return;
+        if (runActive) { runActive = false; recordDefrost('lost'); }
         var w = wave || (VA.state && VA.state.wave) || 0;
         chooseEnding(w, score);
       });
-      VA.bus.on('home', function () { hideStory(); });
+      VA.bus.on('home', function () {
+        if (runActive) { runActive = false; recordDefrost('fled'); }
+        hideStory();
+      });
     }
   }
 

@@ -27,9 +27,14 @@
     jelly:   { hp: 140, speed: 3.0, radius: 0.8, height: 1.5, points: 250, color: 0xff5fa2 },
     gauze:   { hp: 90, speed: 2.8, radius: 0.5, height: 2.0, points: 300, color: 0xf1ead2 },
     oven:    { hp: 320, speed: 2.4, radius: 0.9, height: 2.1, points: 600, color: 0x59607a },
-    toaster: { hp: 1100, speed: 1.8, radius: 1.5, height: 4.4, points: 3000, color: 0xd5d9e6 }
+    toaster: { hp: 1100, speed: 1.8, radius: 1.5, height: 4.4, points: 3000, color: 0xd5d9e6 },
+    spindown: { hp: 1100, speed: 2.0, radius: 1.5, height: 4.2, points: 3200, color: 0xd5d9e6 },
+    broil: { hp: 1200, speed: 1.8, radius: 1.5, height: 4.4, points: 3300, color: 0x59607a },
+    freezerburn: { hp: 1300, speed: 1.7, radius: 1.5, height: 4.2, points: 3400, color: 0xb9e4f5 },
+    kettlebell: { hp: 1000, speed: 2.4, radius: 1.2, height: 3.8, points: 3100, color: 0xf1ead2 },
+    ding: { hp: 1150, speed: 2.0, radius: 1.5, height: 4.2, points: 3250, color: 0xd5d9e6 }
   };
-  var BOSS = { bagel: 1, toaster: 1 };
+  var BOSS = { bagel: 1, toaster: 1, spindown: 1, broil: 1, freezerburn: 1, kettlebell: 1, ding: 1 };
 
   // Chibi-toon squash applied uniformly across the whole roster: a bit wider
   // and a bit shorter than each creature's hand-built proportions, for a
@@ -48,7 +53,12 @@
     jelly: { x: 1.05, y: 0.95, z: 1.05 },
     gauze: { x: 1.1, y: 0.88, z: 1.1 },
     oven: { x: 1.08, y: 0.9, z: 1.08 },
-    toaster: { x: 1.06, y: 0.94, z: 1.06 }
+    toaster: { x: 1.06, y: 0.94, z: 1.06 },
+    spindown: { x: 1.06, y: 0.94, z: 1.06 },
+    broil: { x: 1.06, y: 0.94, z: 1.06 },
+    freezerburn: { x: 1.06, y: 0.94, z: 1.06 },
+    kettlebell: { x: 1.05, y: 0.95, z: 1.05 },
+    ding: { x: 1.06, y: 0.94, z: 1.06 }
   };
   function applyChibiSquash(e) {
     var sq = CHIBI_SQUASH[e.kind];
@@ -1077,7 +1087,7 @@
     var m = null;
     try { m = VA.MODES && VA.profile ? VA.MODES[VA.profile.mode] : null; } catch (err) { m = null; }
     curMode = m && m.id ? m.id : (VA.profile && VA.profile.mode) || 'survival';
-    if (curMode !== 'blitz' && curMode !== 'bossrush' && curMode !== 'adventure') curMode = 'survival';
+    if (curMode !== 'blitz' && curMode !== 'bossrush' && curMode !== 'adventure' && curMode !== 'unplugged') curMode = 'survival';
     scoreMult = m && typeof m.scoreMult === 'number' ? m.scoreMult : 1;
     if (curMode === 'blitz') { spawnGap = 0.2; wavePause = 1.5; maxAlive = 22; }
     else { spawnGap = SPAWN_GAP; wavePause = WAVE_PAUSE; maxAlive = MAX_ALIVE; }
@@ -1128,6 +1138,11 @@
       else if ((n / 5) % 2 === 0 && BUILD.toaster) bosses.push('toaster');
       else bosses.push('bagel');
       num = Math.floor(count / 2);
+    }
+    if (curMode === 'adventure' && n >= 21 && n <= 25) {
+      var nbs = ['spindown', 'broil', 'freezerburn', 'kettlebell', 'ding'];
+      var nbk = nbs[n - 21];
+      if (BUILD[nbk]) bosses.push(nbk);
     }
     for (i = 0; i < bosses.length; i++) queue.push(bosses[i]);
     for (i = 0; i < num; i++) {
@@ -2530,6 +2545,84 @@
     }
   }
 
+  // ---------------------------------------------------------------- appliance bosses (Act VI)
+  var APPLIANCE_BOSS = {
+    spindown: { body: 0xd5d9e6, trim: 0x9aa3bd, glow: 0x9fe6ff },
+    broil: { body: 0x59607a, trim: 0x39405a, glow: 0xff6a1f },
+    freezerburn: { body: 0xb9e4f5, trim: 0x7fb6cc, glow: 0x9fe6ff },
+    kettlebell: { body: 0xf1ead2, trim: 0xc9cdd8, glow: 0xff8a1f },
+    ding: { body: 0xd5d9e6, trim: 0x2b2358, glow: 0xffd23f }
+  };
+  function buildApplianceBoss(e) {
+    var sp = APPLIANCE_BOSS[e.kind], P = e.parts, r = e.mesh, i, s;
+    var body = P.body = pivot(r, 0, 0, 0);
+    P.legL = pivot(body, -0.8, 1.1, 0);
+    P.legR = pivot(body, 0.8, 1.1, 0);
+    for (s = -1; s <= 1; s += 2) {
+      var lg = s < 0 ? P.legL : P.legR;
+      part(e, lg, G.cyl, sp.trim, 0, -0.4, 0, { sx: 0.35, sy: 0.9, sz: 0.35, ol: 0.06 });
+      part(e, lg, G.box, sp.trim, 0, -0.95, 0.2, { sx: 0.9, sy: 0.3, sz: 1.2, ol: 0.06 });
+    }
+    var torso = P.torso = pivot(body, 0, 0, 0);
+    part(e, torso, G.box, sp.body, 0, 2.2, 0, { sx: 2.6, sy: 2.1, sz: 1.8, ol: 0.07 });
+    part(e, torso, G.box, sp.trim, 0, 3.3, 0, { sx: 2.7, sy: 0.16, sz: 1.9, ol: 0.05 });
+    part(e, torso, G.box, 0x14102b, 0, 2.6, 0.92, { sx: 1.7, sy: 1.0, sz: 0.06, ol: 0.03 });
+    part(e, torso, G.torusBagel, sp.glow, 0, 2.6, 0.98, { sx: 0.3, sy: 0.3, sz: 0.3, em: sp.glow, ol: 0.02, cast: false });
+    eye(e, torso, -0.5, 2.85, 1.0, 0.28);
+    eye(e, torso, 0.5, 2.85, 1.0, 0.28);
+    P.armL = pivot(body, -1.65, 2.8, 0);
+    P.armR = pivot(body, 1.65, 2.8, 0);
+    for (s = -1; s <= 1; s += 2) {
+      var arm = s < 0 ? P.armL : P.armR;
+      part(e, arm, G.sphere, sp.trim, 0, 0, 0, { sx: 0.45, sy: 0.45, sz: 0.45, ol: 0.05 });
+      part(e, arm, G.cyl, sp.body, 0, -0.65, 0, { sx: 0.26, sy: 1.2, sz: 0.26, ol: 0.05 });
+      part(e, arm, G.box, sp.trim, 0, -1.35, 0, { sx: 0.7, sy: 0.55, sz: 0.7, ol: 0.05 });
+    }
+    if (e.kind === 'kettlebell') {
+      part(e, torso, G.cyl, sp.trim, 0.8, 3.4, 0, { sx: 0.12, sy: 0.8, sz: 0.12, rz: -0.5, ol: 0.04, cast: false });
+      part(e, torso, G.torusHandle, sp.trim, 0, 3.55, 0, { sx: 1.0, sy: 1.0, sz: 1.0, ol: 0.05, cast: false });
+    } else if (e.kind === 'broil') {
+      part(e, torso, G.box, sp.glow, 0, 3.5, 0.5, { sx: 1.8, sy: 0.12, sz: 0.3, em: sp.glow, ol: 0.03, cast: false });
+    } else if (e.kind === 'freezerburn') {
+      part(e, torso, G.box, sp.trim, 0, 3.45, -0.2, { sx: 2.6, sy: 0.2, sz: 1.4, ol: 0.05 });
+    }
+    e.cd = 2.2; e.cd2 = 6; e.slam = 0;
+  }
+  function aiApplianceBoss(e, dt, dx, dz, dist) {
+    var P = VA.Player.pos, spd = 0;
+    var ix = dx / (dist || 1), iz = dz / (dist || 1);
+    var wanted = dist > 6;
+    if (wanted) { spd = e.speed; walk(e, ix, iz, spd, dt); }
+    stuckCheck(e, dt, wanted);
+    e.cd -= dt; e.cd2 -= dt;
+    if (e.cd <= 0 && dist < 34 && dist > 2.5) {
+      e.cd = 2.6;
+      var cy = Math.cos(e.yaw), sy = Math.sin(e.yaw);
+      var ox = e.pos.x + sy * 1.0, oz = e.pos.z + cy * 1.0, oy = e.pos.y + 2.6;
+      var ax = P.x - ox, az = P.z - oz;
+      for (var k = -1; k <= 1; k++) {
+        var a = k * 0.28, c = Math.cos(a), s = Math.sin(a);
+        fireProjectile(ox, oy, oz, ox + ax * c - az * s, P.y + 1.15, oz + ax * s + az * c, e.kind !== 'ding');
+      }
+    }
+    if (e.cd2 <= 0 && dist < 9) {
+      e.cd2 = 6.5; e.slam = 1;
+      hurtPlayer(e, 26);
+      burst(e.pos.x, 0.4, e.pos.z, APPLIANCE_BOSS[e.kind].glow, 16);
+    }
+    return spd;
+  }
+  function animApplianceBoss(e, dt, t, mv) {
+    var P = e.parts, sw = Math.sin(t * 3.2);
+    P.legL.rotation.x = sw * 0.42 * mv;
+    P.legR.rotation.x = -sw * 0.42 * mv;
+    P.torso.position.y = Math.abs(sw) * 0.06 * mv;
+    P.torso.rotation.z = Math.sin(t * 1.7) * 0.03 + sw * 0.02 * mv;
+    P.armL.rotation.x = -sw * 0.32 * mv;
+    P.armR.rotation.x = sw * 0.32 * mv;
+    if (e.slam > 0) { e.slam = Math.max(0, e.slam - dt * 2.2); P.torso.position.y -= e.slam * 0.35; }
+  }
+
   var AI = { bumbler: aiBumbler, zoomkin: aiZoomkin, gunner: aiGunner, bagel: aiBagel };
   BUILD.lampwick = buildLampwick; AI.lampwick = aiLampwick; ANIM.lampwick = animLampwick;
   BUILD.mortar = buildMortar; AI.mortar = aiMortar; ANIM.mortar = animMortar;
@@ -2538,6 +2631,11 @@
   BUILD.gauze = buildGauze; AI.gauze = aiGauze; ANIM.gauze = animGauze;
   BUILD.oven = buildOven; AI.oven = aiOven; ANIM.oven = animOven;
   BUILD.toaster = buildToaster; AI.toaster = aiToaster; ANIM.toaster = animToaster;
+  BUILD.spindown = buildApplianceBoss; AI.spindown = aiApplianceBoss; ANIM.spindown = animApplianceBoss;
+  BUILD.broil = buildApplianceBoss; AI.broil = aiApplianceBoss; ANIM.broil = animApplianceBoss;
+  BUILD.freezerburn = buildApplianceBoss; AI.freezerburn = aiApplianceBoss; ANIM.freezerburn = animApplianceBoss;
+  BUILD.kettlebell = buildApplianceBoss; AI.kettlebell = aiApplianceBoss; ANIM.kettlebell = animApplianceBoss;
+  BUILD.ding = buildApplianceBoss; AI.ding = aiApplianceBoss; ANIM.ding = animApplianceBoss;
 
 
   // ---------------------------------------------------------------- health bars (pooled sprites)
