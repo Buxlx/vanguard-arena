@@ -53,33 +53,87 @@
     return new THREE.CanvasTexture(c);
   }
 
+  // ------------------------------------------------------------------ detail helpers
+  function noiseTex(w, h, lo, hi, veins) {
+    var c = document.createElement('canvas'); c.width = w; c.height = h; var g = c.getContext('2d'), d = g.createImageData(w, h);
+    for (var i = 0; i < d.data.length; i += 4) { var v = lo + Math.random() * (hi - lo); d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+    g.putImageData(d, 0, 0);
+    if (veins) { g.strokeStyle = 'rgba(70,40,60,.35)'; g.lineWidth = 1.2; for (var k = 0; k < veins; k++) { var x = Math.random() * w, y = Math.random() * h; g.beginPath(); g.moveTo(x, y); for (var s = 0; s < 6; s++) { x += (Math.random() - .5) * 26; y += Math.random() * 18; g.lineTo(x, y); } g.stroke(); } }
+    var t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  }
+  var BUMP = null, SKINMAP = null;
+  function skinMat(hex) {
+    BUMP = BUMP || noiseTex(128, 128, 60, 200, 0); SKINMAP = SKINMAP || noiseTex(128, 128, 205, 255, 26);
+    return new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.52, metalness: 0, map: SKINMAP, bumpMap: BUMP, bumpScale: 0.9, clearcoat: 0.35, clearcoatRoughness: 0.5 });
+  }
+  /* thousands of thin curved strands on an ellipsoid; pass(v) can mask regions (stripes etc.) */
+  function strands(parent, count, rx, ry, rz, len, hex, opts) {
+    opts = opts || {};
+    var geo = new THREE.ConeBufferGeometry(opts.w || 0.011, len, 3, 1); geo.translate(0, len / 2, 0);
+    var im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: hex, roughness: 1 }), count);
+    var d = new THREE.Object3D(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), n = 0, tries = 0;
+    while (n < count && tries++ < count * 12) {
+      v.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1); if (v.lengthSq() > 1 || v.lengthSq() < 0.05) continue; v.normalize();
+      if (opts.pass && !opts.pass(v)) continue;
+      var nx = v.x / (rx * rx), ny = v.y / (ry * ry), nz = v.z / (rz * rz), nrm = new THREE.Vector3(nx, ny, nz).normalize();
+      nrm.x += (Math.random() - .5) * .5; nrm.y += (Math.random() - .5) * .5 - 0.18; nrm.z += (Math.random() - .5) * .5; nrm.normalize();
+      d.position.set(v.x * rx, v.y * ry, v.z * rz); d.quaternion.setFromUnitVectors(up, nrm);
+      d.scale.set(1, 0.65 + Math.random() * 0.8, 1); d.updateMatrix(); im.setMatrixAt(n++, d.matrix);
+    }
+    im.count = n; parent.add(im); return im;
+  }
+  function limbFur(group, r, len, hex, count) {
+    var geo = new THREE.ConeBufferGeometry(0.01, 0.09, 3, 1); geo.translate(0, 0.045, 0);
+    var im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: hex, roughness: 1 }), count), d = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3();
+    for (var i = 0; i < count; i++) {
+      var a = Math.random() * 6.283, y = -Math.random() * len; nrm.set(Math.cos(a), -0.2 - Math.random() * .3, Math.sin(a)).normalize();
+      d.position.set(Math.cos(a) * r, y, Math.sin(a) * r); d.quaternion.setFromUnitVectors(up, nrm); d.scale.setScalar(.7 + Math.random() * .8); d.updateMatrix(); im.setMatrixAt(i, d.matrix);
+    }
+    group.add(im);
+  }
+  function glossyEye(parent, x, y, z, rad, withVeins, irisHex) {
+    var tex = withVeins ? veinTexture() : null;
+    var eye = mesh(parent, new THREE.SphereGeometry(rad, 32, 24), new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: tex, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 }), x, y, z, true);
+    var iris = new THREE.Mesh(new THREE.SphereGeometry(rad * 0.58, 24, 16), new THREE.MeshPhysicalMaterial({ color: irisHex, roughness: 0.2, clearcoat: 1 })); iris.position.z = rad * 0.5; eye.add(iris);
+    var pup = new THREE.Mesh(new THREE.SphereGeometry(rad * 0.42, 24, 16), new THREE.MeshPhysicalMaterial({ color: 0x020203, roughness: 0.05, clearcoat: 1 })); pup.position.z = rad * 0.66; eye.add(pup);
+    var glint = new THREE.Mesh(new THREE.SphereGeometry(rad * 0.09, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff })); glint.position.set(rad * 0.16, rad * 0.2, rad * 0.98); eye.add(glint);
+    return eye;
+  }
+  function toothRow(parent, n, spread, yBase, curve, z, w, h, hex, flip) {
+    var tm = new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.35, clearcoat: 0.6 });
+    for (var i = 0; i < n; i++) {
+      var f = n === 1 ? 0 : i / (n - 1) * 2 - 1, x = f * spread, y = yBase + curve * f * f;
+      var t = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03, 1, 1, 1), tm); t.position.set(x, y, z - Math.abs(f) * z * 0.22); t.rotation.y = -f * 0.5; t.rotation.z = -f * curve * 0.4; parent.add(t);
+    }
+  }
+
   // ------------------------------------------------------------------ FUZZO
   function buildFuzzo() {
-    var root = new THREE.Group(), fur = mat(0x050408, 1), white = mat(0xf2eef0, 0.5), band = mat(0xd9d2d6, 1);
+    var root = new THREE.Group(), fur = mat(0x050408, 1), white = mat(0xf2eef0, 0.4), band = mat(0xd9d2d6, 1);
     var u = { root: root, legs: [], arms: [] };
     var body = new THREE.Group(); body.position.y = 0.85; root.add(body); u.body = body;
-    var torso = mesh(body, new THREE.SphereGeometry(0.42, 14, 10), fur, 0, 0, 0, true); torso.scale.set(1, 1.1, 0.9);
-    furShell(body, 90, 0.42, 1.1, 0x0c0a10, 0.12);
-    for (var i = 0; i < 3; i++) {
-      var s = mesh(body, new THREE.BoxGeometry(0.5, 0.05, 0.03), band, -0.02 + i * 0.03, 0.18 - i * 0.16, 0.36 - i * 0.02, true);
-      s.rotation.z = 0.55; s.scale.x = 1 - i * 0.15;
-    }
-    var grin = mesh(body, new THREE.BoxGeometry(0.46, 0.11, 0.04), white, 0, -0.14, 0.385, true);
-    for (var t = -3; t <= 3; t++) mesh(body, new THREE.BoxGeometry(0.008, 0.11, 0.045), mat(0x222222), t * 0.06, -0.14, 0.388, true);
-    u.grin = grin;
-    var head = new THREE.Group(); head.position.set(0, 0.5, 0.1); body.add(head); u.head = head;
+    var torso = mesh(body, new THREE.SphereGeometry(0.46, 32, 24), fur, 0, 0, 0, true); torso.scale.set(1, 1.08, 0.88);
+    function noMouth(v) { return !(v.z > 0.45 && v.y < 0.12 && v.y > -0.55); }
+    strands(body, 2400, 0.46, 0.5, 0.4, 0.1, 0x0c0a10, { pass: noMouth });
+    // white scratch stripes: dense white strands on diagonal bands
+    strands(body, 520, 0.47, 0.51, 0.41, 0.12, 0xe6e0e3, { w: 0.012, pass: function (v) { return noMouth(v) && v.z > -0.1 && Math.abs(Math.sin((v.y * 1.1 - v.x * 0.9) * 7)) > 0.93; } });
+    // grin: dark cavity + two rows of real teeth
+    var gr = new THREE.Group(); gr.position.set(0, -0.12, 0.38); body.add(gr); u.grin = gr;
+    var cav = new THREE.Mesh(new THREE.CircleGeometry(0.27, 24), new THREE.MeshBasicMaterial({ color: 0x0a0204 })); cav.scale.set(1, 0.42, 1); cav.position.z = 0.012; gr.add(cav);
+    toothRow(gr, 13, 0.24, 0.035, 0.07, 0.03, 0.038, 0.07, 0xf5f0ee, false);
+    toothRow(gr, 13, 0.22, -0.045, 0.06, 0.028, 0.038, 0.06, 0xece6e2, true);
+    var head = new THREE.Group(); head.position.set(0, 0.52, 0.12); body.add(head); u.head = head;
+    strands(head, 350, 0.17, 0.12, 0.15, 0.09, 0x0c0a10); head.children[head.children.length - 1].position.set(0, -0.02, -0.05);
     u.eyes = [];
-    for (var sgn = -1; sgn <= 1; sgn += 2) {
-      var eye = mesh(head, new THREE.SphereGeometry(0.2, 14, 10), white, sgn * 0.17, 0.05, 0.1, true);
-      var pup = mesh(eye, new THREE.SphereGeometry(0.06, 8, 6), mat(0x050505, 0.3), -sgn * 0.02, 0, 0.18, true);
-      u.eyes.push(eye);
-    }
+    for (var sgn = -1; sgn <= 1; sgn += 2) { var eye = glossyEye(head, sgn * 0.18, 0.06, 0.1, 0.205, false, 0x1a1a1f); eye.rotation.y = -sgn * 0.12; u.eyes.push(eye); }
     for (var a = -1; a <= 1; a += 2) {
-      var arm = limb(body, 0.1, 0.5, fur, a * 0.5, 0.18, 0); arm.rotation.z = a * 0.2; u.arms.push(arm);
-      var wr = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.05, 8), band); wr.position.y = -0.22; arm.add(wr);
-      var leg = limb(root, 0.12, 0.55, fur, a * 0.2, 0.6, 0); u.legs.push(leg);
-      var lb = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.05, 8), band); lb.position.y = -0.2; leg.add(lb);
-      var foot = mesh(leg, new THREE.SphereGeometry(0.16, 8, 6), fur, 0, -0.55, 0.06, true); foot.scale.set(1, 0.55, 1.3);
+      var arm = limb(body, 0.105, 0.52, fur, a * 0.52, 0.2, 0); arm.rotation.z = a * 0.18; u.arms.push(arm); limbFur(arm, 0.105, 0.5, 0x0c0a10, 160);
+      var wr = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.055, 12), band); wr.position.y = -0.2; arm.add(wr);
+      var hand = mesh(arm, new THREE.SphereGeometry(0.15, 16, 12), fur, 0, -0.56, 0.02, true); hand.scale.set(1, 0.85, 1);
+      var leg = limb(root, 0.125, 0.56, fur, a * 0.21, 0.6, 0); u.legs.push(leg); limbFur(leg, 0.125, 0.55, 0x0c0a10, 170);
+      var lb = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.05, 12), band); lb.position.y = -0.2; leg.add(lb);
+      var lb2 = lb.clone(); lb2.position.y = -0.38; leg.add(lb2);
+      var foot = mesh(leg, new THREE.SphereGeometry(0.17, 16, 12), fur, 0, -0.56, 0.07, true); foot.scale.set(1, 0.55, 1.35);
     }
     root.scale.setScalar(1.15); root.visible = false; scene.add(root);
     u.pos = new THREE.Vector3(); u.leapT = -1; u.leapFrom = new THREE.Vector3(); u.leapTo = new THREE.Vector3(); u.cd = 1.5; u.roar = 0;
@@ -88,34 +142,50 @@
   }
 
   // ------------------------------------------------------------------ GAWKER
+  function armPair(spine, a, skin) {
+    var sh = new THREE.Group(); sh.position.set(a * 0.12, 1.05, 0); spine.add(sh);
+    var up = new THREE.Group(); up.rotation.z = -a * 1.0; sh.add(up);
+    var u1 = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.045, 0.55, 10), skin); u1.position.y = 0.275; up.add(u1); u1.castShadow = true;
+    var el = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), skin); el.position.y = 0.55; up.add(el);
+    var fo = new THREE.Group(); fo.position.y = 0.55; fo.rotation.z = a * 1.95; up.add(fo);
+    var f1 = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.038, 0.34, 10), skin); f1.position.y = 0.17; fo.add(f1);
+    var hand = new THREE.Group(); hand.position.y = 0.36; fo.add(hand);
+    var palm = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), skin); palm.scale.set(1, 0.9, 0.6); hand.add(palm);
+    for (var i = -2; i <= 1; i++) {
+      var fg = new THREE.Group(); fg.position.set(i * 0.03 + 0.015, 0.04, 0.0); fg.rotation.z = a * (0.2 + (i + 2) * 0.1); fg.rotation.x = -0.25; hand.add(fg);
+      var s1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.011, 0.09, 6), skin); s1.position.y = 0.045; fg.add(s1);
+      var s2 = new THREE.Group(); s2.position.y = 0.09; s2.rotation.x = 0.7; fg.add(s2); var s2m = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.0085, 0.07, 6), skin); s2m.position.y = 0.035; s2.add(s2m);
+      var nail = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 5), mat(0x3a2a30, 0.4)); nail.position.set(0, 0.07, 0.006); s2.add(nail);
+    }
+    return sh;
+  }
   function buildGawker() {
-    var root = new THREE.Group(), skin = mat(0x6e5566, 0.6), eyeTex = veinTexture();
+    var root = new THREE.Group(), skin = skinMat(0x6e5566);
     var u = { root: root, legs: [], arms: [] };
     var spine = new THREE.Group(); spine.position.y = 0.55; root.add(spine); u.spine = spine;
-    // tall tapered neck
-    var neck = mesh(spine, new THREE.CylinderGeometry(0.13, 0.26, 1.5, 10), skin, 0, 0.75, 0); u.neck = neck;
-    var bridge = mesh(spine, new THREE.BoxGeometry(0.5, 0.1, 0.12), skin, 0, 1.5, 0, true);
+    // tapered neck, flaring into the eye bridge
+    var prof = [[0.3, 0], [0.22, 0.18], [0.13, 0.55], [0.088, 0.95], [0.092, 1.2], [0.15, 1.4], [0.27, 1.52], [0.34, 1.6], [0.2, 1.68], [0.0, 1.7]].map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+    var neck = mesh(spine, new THREE.LatheGeometry(prof, 28), skin, 0, 0, 0); u.neck = neck;
+    var eyeGroup = new THREE.Group(); eyeGroup.position.set(0, 1.64, 0.04); spine.add(eyeGroup); u.eyeGroup = eyeGroup;
     u.eyes = [];
-    var eyeGroup = new THREE.Group(); eyeGroup.position.set(0, 1.62, 0); spine.add(eyeGroup); u.eyeGroup = eyeGroup;
-    for (var s = -1; s <= 1; s += 2) {
-      var eye = mesh(eyeGroup, new THREE.SphereGeometry(0.21, 16, 12), new THREE.MeshStandardMaterial({ map: eyeTex, roughness: 0.25 }), s * 0.2, 0, 0, true);
-      mesh(eye, new THREE.SphereGeometry(0.09, 10, 8), mat(0x050507, 0.15), 0, 0, 0.17, true);
-      u.eyes.push(eye);
-    }
-    // arms raised to the eyes
-    for (var a = -1; a <= 1; a += 2) {
-      var up = limb(spine, 0.045, 0.7, skin, a * 0.15, 1.2, 0); up.rotation.z = a * 0.9; up.rotation.x = 0; u.arms.push(up);
-    }
-    // fuzzy skirt + teeth grin
-    var skirt = new THREE.Group(); skirt.position.y = 0.1; spine.add(skirt); u.skirt = skirt;
-    var ball = mesh(skirt, new THREE.SphereGeometry(0.42, 14, 10), mat(0x120a18, 1), 0, 0, 0, true); ball.scale.set(1, 0.7, 1);
-    furShell(skirt, 110, 0.42, 0.7, 0x1d1126, 0.2);
-    var teeth = mesh(skirt, new THREE.BoxGeometry(0.42, 0.13, 0.05), mat(0xcfc8b8, 0.5), 0, 0.05, 0.385, true);
-    for (var t = -4; t <= 4; t++) mesh(skirt, new THREE.BoxGeometry(0.008, 0.13, 0.055), mat(0x332b2b), t * 0.045, 0.05, 0.39, true);
-    u.teeth = teeth;
+    for (var s = -1; s <= 1; s += 2) { var eye = glossyEye(eyeGroup, s * 0.215, 0.0, 0.0, 0.215, true, 0x15151a); eye.rotation.y = -s * 0.08; u.eyes.push(eye); }
+    u.arms.push(armPair(spine, -1, skin)); u.arms.push(armPair(spine, 1, skin));
+    // fuzzy skirt with the big toothy grin
+    var skirt = new THREE.Group(); skirt.position.y = 0.12; spine.add(skirt); u.skirt = skirt;
+    var ball = mesh(skirt, new THREE.SphereGeometry(0.44, 32, 24), mat(0x120a18, 1), 0, 0, 0, true); ball.scale.set(1.05, 0.68, 1);
+    function noGrin(v) { return !(v.z > 0.5 && Math.abs(v.y) < 0.5 && Math.abs(v.x) < 0.8); }
+    strands(skirt, 2400, 0.46, 0.31, 0.46, 0.17, 0x1d1126, { w: 0.012, pass: noGrin });
+    strands(skirt, 600, 0.47, 0.32, 0.47, 0.15, 0x3a2446, { w: 0.011, pass: noGrin });
+    var teeth = new THREE.Group(); teeth.position.set(0, 0.04, 0.4); skirt.add(teeth); u.teeth = teeth;
+    var cav = new THREE.Mesh(new THREE.CircleGeometry(0.3, 24), new THREE.MeshBasicMaterial({ color: 0x0a0204 })); cav.scale.set(1, 0.4, 1); cav.position.z = 0.015; teeth.add(cav);
+    toothRow(teeth, 15, 0.27, 0.03, 0.05, 0.03, 0.036, 0.068, 0xd8d0be, false);
+    toothRow(teeth, 15, 0.25, -0.04, 0.045, 0.028, 0.036, 0.055, 0xcfc7b4, true);
     for (var l = -1; l <= 1; l += 2) {
-      var leg = limb(root, 0.06, 0.62, skin, l * 0.17, 0.62, 0); u.legs.push(leg);
-      var f = mesh(leg, new THREE.SphereGeometry(0.1, 8, 6), skin, 0, -0.62, 0.07, true); f.scale.set(1, 0.5, 1.5);
+      var leg = limb(root, 0.052, 0.62, skin, l * 0.17, 0.62, 0); u.legs.push(leg);
+      var knee = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), skin); knee.position.y = -0.32; leg.add(knee);
+      var ank = mesh(leg, new THREE.SphereGeometry(0.06, 10, 8), skin, 0, -0.62, 0, true);
+      var foot = mesh(leg, new THREE.SphereGeometry(0.11, 14, 10), skin, 0, -0.64, 0.08, true); foot.scale.set(1.1, 0.42, 1.6);
+      for (var tI = -1; tI <= 1; tI++) { var toe = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), skin); toe.position.set(tI * 0.05, -0.65, 0.2); leg.add(toe); }
     }
     root.scale.setScalar(1.0); root.visible = false; scene.add(root);
     u.pos = new THREE.Vector3(); u.yaw = 0; u.stare = 0; u.target = null; u.tickT = 0;
@@ -292,7 +362,7 @@
     u.neck.rotation.z = Math.sin(T * 1.6) * 0.06; u.eyeGroup.rotation.z = u.neck.rotation.z * 0.6;
     var sk = u.stare > 0 ? Math.sin(u.stare / 0.8 * Math.PI) : 0;
     u.eyes[0].scale.setScalar(1 + sk * 0.9); u.eyes[1].scale.setScalar(1 + sk * 0.9);
-    u.arms[0].rotation.z = 0.9 + Math.sin(T * 3) * 0.05; u.arms[1].rotation.z = -0.9 - Math.sin(T * 3.3) * 0.05;
+    u.arms[0].rotation.z = Math.sin(T * 3) * 0.06; u.arms[1].rotation.z = Math.sin(T * 3.3) * 0.06;
     // Gaze beam: continuous damage ticks
     if (tg && playing()) {
       var ex = u.pos.x - Math.sin(-u.yaw + Math.PI) * 0, ey = 0.55 + 1.62 * 1.0;
