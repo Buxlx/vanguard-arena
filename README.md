@@ -94,3 +94,6 @@ Getting hit splatters blood on the screen, which then runs down the lens. Below 
 You start alone. Pip the drone joins at wave 2, Gawker at wave 4 and Fuzzo at wave 6, each with a short story card. The Collector speaks at waves 8 and 10. Controls: **F** pat the drone, **B** Gawker's STARE, **Z** Fuzzo's ROAR, **K** plush skins, **H** flashlight mode, **N** original look.
 
 Pets join drowsy. Their skills only wake after you kill the superboss **The Nightwarden** (wave 8) and pick up **The Lullabell**.
+
+## Fur (`js/pets.js`)
+Pets use thousands of instanced curly strands, curled and swayed in the vertex shader. A spring makes the fur lag behind movement, overshoot and settle, and flare when a pet pounces, roars or stares. Strand count is reduced on phones. Textures for skin and eyes are 512 pixels.

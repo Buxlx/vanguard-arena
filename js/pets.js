@@ -41,13 +41,13 @@
     parent.add(im); return im;
   }
   function veinTexture() {
-    var c = document.createElement('canvas'); c.width = 128; c.height = 64;
-    var g = c.getContext('2d'); g.fillStyle = '#efe6e2'; g.fillRect(0, 0, 128, 64);
-    g.strokeStyle = '#c4202a'; g.lineWidth = 1.2;
-    for (var i = 0; i < 46; i++) {
-      var x = Math.random() * 128, y = Math.random() * 64;
+    var c = document.createElement('canvas'); c.width = 512; c.height = 256;
+    var g = c.getContext('2d'); g.fillStyle = '#efe6e2'; g.fillRect(0, 0, 512, 256);
+    g.strokeStyle = 'rgba(196,32,42,.8)'; g.lineWidth = 1.6;
+    for (var i = 0; i < 60; i++) {
+      var x = Math.random() * 512, y = Math.random() * 256;
       g.beginPath(); g.moveTo(x, y);
-      for (var k = 0; k < 4; k++) { x += (Math.random() - 0.5) * 22; y += (Math.random() - 0.5) * 14; g.lineTo(x, y); }
+      for (var k = 0; k < 4; k++) { x += (Math.random() - 0.5) * 70; y += (Math.random() - 0.5) * 40; g.lineTo(x, y); }
       g.stroke();
     }
     return new THREE.CanvasTexture(c);
@@ -63,33 +63,90 @@
   }
   var BUMP = null, SKINMAP = null;
   function skinMat(hex) {
-    BUMP = BUMP || noiseTex(128, 128, 60, 200, 0); SKINMAP = SKINMAP || noiseTex(128, 128, 205, 255, 26);
+    BUMP = BUMP || noiseTex(512, 512, 60, 200, 0); SKINMAP = SKINMAP || noiseTex(512, 512, 228, 255, 40);
     return new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.52, metalness: 0, map: SKINMAP, bumpMap: BUMP, bumpScale: 0.9, clearcoat: 0.35, clearcoatRoughness: 0.5 });
   }
-  /* thousands of thin curved strands on an ellipsoid; pass(v) can mask regions (stripes etc.) */
+  /* ---- curly, motion-reactive fur: instanced tapered strands, curled and swayed in the vertex shader ---- */
+  var Q = (window.innerWidth < 900 || ('ontouchstart' in window)) ? 0.45 : 1, curFur = null;
+  function newFur() { return { uTime: { value: 0 }, uSway: { value: new THREE.Vector3() }, sw: new THREE.Vector3(), sv: new THREE.Vector3(), uWind: { value: 0.006 } }; }
+  var strandGeos = {};
+  function strandGeo(len, w) {
+    var key = len.toFixed(3) + '|' + w.toFixed(4); if (strandGeos[key]) return strandGeos[key];
+    var S = 4, sides = 3, pos = [], idx = [];
+    for (var j = 0; j <= S; j++) {
+      var t = j / S, r = j === S ? 0.0004 : w * Math.pow(1 - t, 0.8) + 0.0006;
+      for (var k = 0; k < sides; k++) { var a = k / sides * 6.2832; pos.push(Math.cos(a) * r, t * len, Math.sin(a) * r); }
+    }
+    for (var j2 = 0; j2 < S; j2++) for (var k2 = 0; k2 < sides; k2++) {
+      var a0 = j2 * sides + k2, a1 = j2 * sides + (k2 + 1) % sides, b0 = a0 + sides, b1 = a1 + sides;
+      idx.push(a0, b0, a1, a1, b0, b1);
+    }
+    var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    return (strandGeos[key] = g);
+  }
+  function furMat(hex, len, curl, fur) {
+    var m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.85, metalness: 0 });
+    m.onBeforeCompile = function (sh) {
+      sh.uniforms.uTime = fur.uTime; sh.uniforms.uSway = fur.uSway; sh.uniforms.uWind = fur.uWind;
+      sh.uniforms.uLen = { value: len }; sh.uniforms.uCurl = { value: curl };
+      sh.vertexShader = 'uniform float uTime; uniform vec3 uSway; uniform float uWind; uniform float uLen; uniform float uCurl;\n' + sh.vertexShader
+        .replace('#include <begin_vertex>',
+          'vec3 transformed = vec3(position);\n' +
+          'float st = clamp(position.y / uLen, 0.0, 1.0);\n' +
+          'float ph = 0.0;\n#ifdef USE_INSTANCING\n ph = fract(sin(dot(instanceMatrix[3].xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2832;\n#endif\n' +
+          'float ca = ph + st * 6.2832 * (1.3 + fract(ph * 3.1) * 1.3);\n' +
+          'transformed.x += cos(ca) * uCurl * st;\n transformed.z += sin(ca) * uCurl * st;')
+        .replace('#include <project_vertex>',
+          'vec4 mvPosition = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n mvPosition = instanceMatrix * mvPosition;\n#endif\n' +
+          'float st2 = st * st;\n' +
+          'mvPosition.xyz += uSway * st2 * (0.8 + 0.4 * sin(ph * 3.0));\n' +
+          'mvPosition.x += sin(uTime * 2.1 + ph) * uWind * st2; mvPosition.z += cos(uTime * 1.7 + ph * 1.3) * uWind * st2; mvPosition.y += sin(uTime * 2.7 + ph * 2.0) * uWind * 0.5 * st2;\n' +
+          'mvPosition = modelViewMatrix * mvPosition;\n gl_Position = projectionMatrix * mvPosition;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>',
+        'float rim = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 2.5);\n gl_FragColor.rgb += rim * 0.10 * vec3(0.9, 0.85, 0.95);\n#include <dithering_fragment>');
+    };
+    return m;
+  }
+  function tintVar(im, n, base, spread) {
+    var c = new THREE.Color(), b = new THREE.Color(base);
+    for (var i = 0; i < n; i++) { var k = 1 + (Math.random() - 0.5) * spread; c.setRGB(Math.min(1, b.r * k), Math.min(1, b.g * k), Math.min(1, b.b * k)); im.setColorAt(i, c); }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  }
+  /* strands on an ellipsoid; pass(v) masks regions (stripes etc.) */
   function strands(parent, count, rx, ry, rz, len, hex, opts) {
-    opts = opts || {};
-    var geo = new THREE.ConeBufferGeometry(opts.w || 0.011, len, 3, 1); geo.translate(0, len / 2, 0);
-    var im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: hex, roughness: 1 }), count);
-    var d = new THREE.Object3D(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), n = 0, tries = 0;
+    opts = opts || {}; count = Math.max(30, Math.round(count * Q * (opts.dens || 1.6)));
+    var im = new THREE.InstancedMesh(strandGeo(len, opts.w || 0.0085), furMat(0xffffff, len, 0.02 + len * 0.1, curFur), count);
+    var d = new THREE.Object3D(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), n = 0, tries = 0, nrm = new THREE.Vector3();
     while (n < count && tries++ < count * 12) {
       v.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1); if (v.lengthSq() > 1 || v.lengthSq() < 0.05) continue; v.normalize();
       if (opts.pass && !opts.pass(v)) continue;
-      var nx = v.x / (rx * rx), ny = v.y / (ry * ry), nz = v.z / (rz * rz), nrm = new THREE.Vector3(nx, ny, nz).normalize();
-      nrm.x += (Math.random() - .5) * .5; nrm.y += (Math.random() - .5) * .5 - 0.18; nrm.z += (Math.random() - .5) * .5; nrm.normalize();
+      nrm.set(v.x / (rx * rx), v.y / (ry * ry), v.z / (rz * rz)).normalize();
+      nrm.x += (Math.random() - .5) * .6; nrm.y += (Math.random() - .5) * .6 - 0.2; nrm.z += (Math.random() - .5) * .6; nrm.normalize();
       d.position.set(v.x * rx, v.y * ry, v.z * rz); d.quaternion.setFromUnitVectors(up, nrm);
-      d.scale.set(1, 0.65 + Math.random() * 0.8, 1); d.updateMatrix(); im.setMatrixAt(n++, d.matrix);
+      d.scale.set(1, 0.6 + Math.random() * 0.9, 1); d.updateMatrix(); im.setMatrixAt(n++, d.matrix);
     }
-    im.count = n; parent.add(im); return im;
+    im.count = n; tintVar(im, n, hex, 0.5); im.frustumCulled = false; parent.add(im); return im;
   }
   function limbFur(group, r, len, hex, count) {
-    var geo = new THREE.ConeBufferGeometry(0.01, 0.09, 3, 1); geo.translate(0, 0.045, 0);
-    var im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: hex, roughness: 1 }), count), d = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3();
+    count = Math.round(count * Q * 1.8);
+    var L = 0.1, im = new THREE.InstancedMesh(strandGeo(L, 0.0085), furMat(0xffffff, L, 0.022, curFur), count), d = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3();
     for (var i = 0; i < count; i++) {
-      var a = Math.random() * 6.283, y = -Math.random() * len; nrm.set(Math.cos(a), -0.2 - Math.random() * .3, Math.sin(a)).normalize();
-      d.position.set(Math.cos(a) * r, y, Math.sin(a) * r); d.quaternion.setFromUnitVectors(up, nrm); d.scale.setScalar(.7 + Math.random() * .8); d.updateMatrix(); im.setMatrixAt(i, d.matrix);
+      var a = Math.random() * 6.283, y = -Math.random() * len; nrm.set(Math.cos(a), -0.25 - Math.random() * .3, Math.sin(a)).normalize();
+      d.position.set(Math.cos(a) * r, y, Math.sin(a) * r); d.quaternion.setFromUnitVectors(up, nrm); d.scale.set(1, .7 + Math.random() * .8, 1); d.updateMatrix(); im.setMatrixAt(i, d.matrix);
     }
-    group.add(im);
+    tintVar(im, count, hex, 0.5); im.frustumCulled = false; group.add(im);
+  }
+  /* damped spring: fur lags behind movement, overshoots, settles; impulses make it flare */
+  function furStep(u, dt, vx, vy, vz) {
+    var f = u.fur; if (!f) return;
+    var c = Math.cos(u.yaw), s = Math.sin(u.yaw);
+    var lx = vx * c - vz * s, lz = vx * s + vz * c;
+    var tx = -lx * 0.03, ty = -vy * 0.03 - 0.03, tz = -lz * 0.03, L = Math.sqrt(tx * tx + tz * tz);
+    if (L > 0.1) { tx *= 0.1 / L; tz *= 0.1 / L; }
+    var k = 90, cdamp = 8;
+    f.sv.x += ((tx - f.sw.x) * k - f.sv.x * cdamp) * dt; f.sv.y += ((ty - f.sw.y) * k - f.sv.y * cdamp) * dt; f.sv.z += ((tz - f.sw.z) * k - f.sv.z * cdamp) * dt;
+    f.sw.x += f.sv.x * dt; f.sw.y += f.sv.y * dt; f.sw.z += f.sv.z * dt;
+    f.uSway.value.copy(f.sw); f.uTime.value = T;
   }
   function glossyEye(parent, x, y, z, rad, withVeins, irisHex) {
     var tex = withVeins ? veinTexture() : null;
@@ -109,6 +166,7 @@
 
   // ------------------------------------------------------------------ FUZZO
   function buildFuzzo() {
+    curFur = newFur();
     var root = new THREE.Group(), fur = mat(0x050408, 1), white = mat(0xf2eef0, 0.4), band = mat(0xd9d2d6, 1);
     var u = { root: root, legs: [], arms: [] };
     var body = new THREE.Group(); body.position.y = 0.85; root.add(body); u.body = body;
@@ -116,7 +174,7 @@
     function noMouth(v) { return !(v.z > 0.45 && v.y < 0.12 && v.y > -0.55); }
     strands(body, 2400, 0.46, 0.5, 0.4, 0.1, 0x0c0a10, { pass: noMouth });
     // white scratch stripes: dense white strands on diagonal bands
-    strands(body, 1000, 0.47, 0.51, 0.41, 0.14, 0xe6e0e3, { w: 0.013, pass: function (v) { if (!noMouth(v)) return false; for (var k = -1; k <= 1; k++) { if (Math.abs(v.y - 0.9 * v.x - k * 0.34 + 0.07 * Math.sin(v.x * 34)) < 0.05) return true; } return false; } });
+    strands(body, 700, 0.47, 0.51, 0.41, 0.14, 0xe6e0e3, { w: 0.011, dens: 1.3, pass: function (v) { if (!noMouth(v)) return false; for (var k = -1; k <= 1; k++) { if (Math.abs(v.y - 0.9 * v.x - k * 0.34 + 0.07 * Math.sin(v.x * 34)) < 0.042) return true; } return false; } });
     // grin: dark cavity + two rows of real teeth
     var gr = new THREE.Group(); gr.position.set(0, -0.12, 0.38); body.add(gr); u.grin = gr;
     var cav = new THREE.Mesh(new THREE.CircleGeometry(0.27, 24), new THREE.MeshBasicMaterial({ color: 0x0a0204 })); cav.scale.set(1, 0.42, 1); cav.position.z = 0.012; gr.add(cav);
@@ -137,7 +195,7 @@
     }
     root.scale.setScalar(1.15); root.visible = false; scene.add(root);
     u.pos = new THREE.Vector3(); u.leapT = -1; u.leapFrom = new THREE.Vector3(); u.leapTo = new THREE.Vector3(); u.cd = 1.5; u.roar = 0;
-    u.target = null; u.yaw = 0;
+    u.target = null; u.yaw = 0; u.fur = curFur; u.prev = new THREE.Vector3(); u.py = 0;
     return u;
   }
 
@@ -160,6 +218,7 @@
     return sh;
   }
   function buildGawker() {
+    curFur = newFur();
     var root = new THREE.Group(), skin = skinMat(0x6e5566);
     var u = { root: root, legs: [], arms: [] };
     var spine = new THREE.Group(); spine.position.y = 0.55; root.add(spine); u.spine = spine;
@@ -188,7 +247,7 @@
       for (var tI = -1; tI <= 1; tI++) { var toe = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), skin); toe.position.set(tI * 0.05, -0.65, 0.2); leg.add(toe); }
     }
     root.scale.setScalar(1.0); root.visible = false; scene.add(root);
-    u.pos = new THREE.Vector3(); u.yaw = 0; u.stare = 0; u.target = null; u.tickT = 0;
+    u.pos = new THREE.Vector3(); u.yaw = 0; u.stare = 0; u.target = null; u.tickT = 0; u.fur = curFur; u.prev = new THREE.Vector3(); u.py = 0;
     return u;
   }
 
@@ -253,7 +312,7 @@
     if (!built || !own.fuzzo || !playing()) return;
     if (!awake) { say('FUZZO IS ASLEEP', '#9a8f99'); return; }
     if (roarCd > 0) return;
-    roarCd = ROAR_CD; fuzzo.roar = 0.6; fuzzo.leapT = -1;
+    roarCd = ROAR_CD; fuzzo.fur.sv.y += 7; fuzzo.roar = 0.6; fuzzo.leapT = -1;
     var l = liveEnemies(), n = 0;
     for (var i = 0; i < l.length; i++) {
       var e = l[i]; if (!e || e.dead || !e.pos) continue;
@@ -267,7 +326,7 @@
     if (!built || !own.gawker || !playing()) return;
     if (!awake) { say('GAWKER IS ASLEEP', '#9a8f99'); return; }
     if (stareCd > 0) return;
-    stareCd = STARE_CD; gawker.stare = 0.8;
+    stareCd = STARE_CD; gawker.fur.sv.y += 6; gawker.stare = 0.8;
     var fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), l = liveEnemies();
     for (var i = 0; i < l.length; i++) {
       var e = l[i]; if (!e || e.dead || !e.pos) continue;
@@ -315,7 +374,7 @@
       u.y = Math.sin(Math.PI * k) * 2.2;
       if (u.target && u.target.pos) face(u, u.target.pos.x, u.target.pos.z, dt);
       if (u.leapT >= 1) {
-        u.leapT = -1; u.y = 0; u.cd = 2.2 / ((Pets.rage || 0) > 0 ? 2 : 1);
+        u.fur.sv.y += 5; u.leapT = -1; u.y = 0; u.cd = 2.2 / ((Pets.rage || 0) > 0 ? 2 : 1);
         var l = liveEnemies();
         for (var i = 0; i < l.length; i++) {
           var e = l[i]; if (!e || e.dead || !e.pos) continue;
@@ -350,6 +409,7 @@
     u.grin.scale.y = 1 + roarK * 2.2;
     u.eyes[0].scale.setScalar(1 + roarK * 0.3); u.eyes[1].scale.setScalar(1 + roarK * 0.3);
     u.head.rotation.z = Math.sin(T * 2) * 0.05;
+    furStep(u, dt, (u.pos.x - u.prev.x) / dt, ((u.y || 0) - u.py) / dt, (u.pos.z - u.prev.z) / dt); u.prev.copy(u.pos); u.py = u.y || 0;
   }
 
   function updateGawker(dt) {
@@ -367,6 +427,7 @@
     var sk = u.stare > 0 ? Math.sin(u.stare / 0.8 * Math.PI) : 0;
     u.eyes[0].scale.setScalar(1 + sk * 0.9); u.eyes[1].scale.setScalar(1 + sk * 0.9);
     u.arms[0].rotation.z = Math.sin(T * 3) * 0.06; u.arms[1].rotation.z = Math.sin(T * 3.3) * 0.06;
+    furStep(u, dt, (u.pos.x - u.prev.x) / dt, 0, (u.pos.z - u.prev.z) / dt); u.prev.copy(u.pos);
     // Gaze beam: continuous damage ticks
     if (tg && playing()) {
       var ex = u.pos.x - Math.sin(-u.yaw + Math.PI) * 0, ey = 0.55 + 1.62 * 1.0;

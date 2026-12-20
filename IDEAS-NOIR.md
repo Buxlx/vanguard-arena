@@ -39,3 +39,13 @@ Not built yet: 1-13, 19, 20.
 28. **Mirror Mimic**: the Mimic occasionally appears as a reflection in the floor before it spawns.
 29. **Pet bank**: earn fluff from kills, spend it between rounds on pet upgrades.
 30. **Tape mode**: record your best round as a VHS-grained replay with the Mimic highlighted.
+
+## Round 4: fur ideas (new brainstorm, only the first is built)
+31. **Fur physics** (built): strands curl and lag behind movement, overshoot when the pet stops, flare when it pounces, roars or stares.
+32. **Bristle on fear**: fur stands up when the Mimic is behind you.
+33. **Wet fur**: pets that get hit leave a dark wet patch that dries over 10 seconds.
+34. **Static**: after Gawker's stare, nearby fur lifts for a second like static electricity.
+35. **Shed fluff**: a few fur strands drift off a running pet and fade.
+36. **Burnt tips**: standing near explosions singes the strand tips grey.
+37. **Fur lighting**: a soft rim light from the flashlight mode so fur glows at the edges.
+38. **Real groom**: export the pets' strands to Unreal as groom assets for the UE 5.8 version.
