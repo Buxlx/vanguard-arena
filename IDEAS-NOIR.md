@@ -13,3 +13,15 @@ Written by Claude as honest brainstorming. Nothing here is tested.
 10. **Co-op pets**: a second player controls Gawker as a floating camera-turret.
 11. **Real fur in Unreal**: Niagara or groom strands for the UE 5.8 version once the art is modelled.
 12. **Sound**: soft squeaks and wet blinks for the pets, low drones for the enemies.
+
+## Round 2 (new brainstorm, none built)
+13. **Blood that matters**: low health makes your screen drip but also slows enemies you shoot less; bleeding feels like a cost, not just decoration.
+14. **Bandage pickups**: a white plush-glove pickup wipes the lens clean and heals a little.
+15. **Pet reactions**: Fuzzo hides behind you and Gawker's eyes go wide when your health is low; they growl at the Mimic before you see it.
+16. **Pet shared kill streak**: every 10 kills a pet gets a short rage mode (Fuzzo spins, Gawker beam splits in two).
+17. **Cracked lens**: a hit from a boss cracks the screen for a few seconds.
+18. **Heartbeat sync**: the heartbeat from the Mimic fear layer speeds up as health drops, and pets blink in time.
+19. **Sound of fur**: footsteps get a soft thump in the dark, enemy footsteps get a wet squelch.
+20. **Daily nightmare**: one random modifier per day (only red enemies, pets half speed, endless Mimics) with a shared score.
+21. **Unlockable plush skins**: swap the pets' colours (white fur with black stripes, blood-red Gawker).
+22. **Flashlight horror mode**: a mode where the arena is nearly black and you only see what your gun light and pet eyes hit.
