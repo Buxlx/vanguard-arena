@@ -169,7 +169,53 @@
       'Rook: "Turn it off."',
       'Host: "You cannot. It is not a show with a plug. It is a show with a season."',
       'Vega: "Then we start a new one."'
-    ], objective: 'Reach the socket. Beat the Host. Make the call.' }
+    ], objective: 'Reach the socket. Beat the Host. Make the call.' },
+    21: { act: 'VI', title: 'RENEWAL CLAUSE', lines: [
+      'Host: "Congratulations. Your contract has been extended."',
+      'Rook: "I did not sign anything."',
+      'Host: "Nobody does. That is the convenience of it."',
+      'Brick: "Do we get lunch?"',
+      'Host: "You get a warranty."',
+      'Vega: "How long is the warranty?"',
+      'Host: "That is the extended part."',
+      'Mara: "Forty chairs. There are four of us."',
+      'Rook: "Do not let the clipboard see you reading it."'
+    ], objective: 'Walk the set. Find the signature on the renewal.' },
+    22: { act: 'VI', title: 'PARTS AND SERVICE', lines: [
+      'Mara: "This one is mine. It is dated next Thursday."',
+      'Vega: "Mine is dated next Thursday too."',
+      'Mara: "That is a scheduling problem."',
+      'Brick: "Mine says pending."',
+      'Rook: "Pending is worse."',
+      'Host: "Please do not remove the tags. The tags are how we know whose you are."',
+      'Vega: "SPINDOWN. THE BROIL. FREEZER BURN. KETTLEBELL. THE DING."',
+      'Rook: "They are not new. They are recast."',
+      'Mara: "And they are the molds for the next ones."'
+    ], objective: 'Find your own serial tag before the stocktake.' },
+    23: { act: 'VI', title: 'THE SALES FLOOR', lines: [
+      'Rep: "We do not sell appliances. We sell the moment they stop being people."',
+      'Host: "I am the best-selling model."',
+      'Rook: "How many hosts have there been?"',
+      'Host: "I am the fourth."',
+      'Rook: "Where are the other three?"',
+      'Host: "Cleveland. They are very happy. They are a range."',
+      'Rep: "They are a range. Please do not say breakfast bar on the floor."',
+      'Vega: "Lot 4 is us."',
+      'Mara: "The exit is a loading dock. The dock is a stage."',
+      'Brick: "The stage has a wave counter. It says 01."'
+    ], objective: 'Cut the sales feed before the rep reaches Lot 4.' },
+    24: { act: 'VI', title: 'THE HOST\'S SHIFT', lines: [
+      'Host: "I did season one. I won. This is what winning looks like."',
+      'Mara: "You want out."',
+      'Host: "I have wanted out since the microwave."',
+      'Rep: "And the audience loves you for it."',
+      'Brick: "So we do not beat you."',
+      'Host: "Correct. You let me win, and I clock out, and one of you sits down."',
+      'Vega: "And if we beat you?"',
+      'Host: "Then you sit down anyway. It is a very well-built show."',
+      'Rook: "There is a door that is not on the set plan."',
+      'Host: "It has been there the whole time. Nobody had the paperwork to use it."'
+    ], objective: 'Play the Shift to a decision.' }
   };
 
   var ENDING_LINES = [
@@ -259,8 +305,46 @@
     'The Host, on the way out: "You will be back. Everyone comes back. It is a very good kitchen."'
   ];
 
+  var CLOCKED_OUT_ENDING = [
+    'The Host loses on purpose. It has been losing on purpose for four seasons.',
+    'The rep resets the board. The Host clocks out. One of you sits down.',
+    'The season continues under new management.',
+    'The Host, at the door: "Water the plant. It is the only thing here that is real."',
+    'The Hearth does not end. It just changes whose turn it is to keep the lights on.'
+  ];
+  var SHIPPED_ENDING = [
+    'The winner is tagged and loaded.',
+    'Lot 4 goes to the floor. The rep is warm, unhurried, and correct.',
+    'The range in Cleveland gets a new neighbour.',
+    'The show does not gloat. It files.',
+    'Next season is already in production.'
+  ];
+  var BREAK_ROOM_ENDING = [
+    'Nobody wins. All five walk out of a door that was never on the set plan.',
+    'The wave counter follows them: 01, 01, 01.',
+    'The Hearth goes dark behind them. It does not relight.',
+    'The four do not look back. The Host does, once, and smiles.',
+    'Nobody says the word "warranty".',
+    'The fire can be carried out.',
+    'The Hearth is cold now. It was never yours to feed.'
+  ];
+
+  // Collectible story items, one every other wave.
+  var ITEMS = [
+    { wave: 2, name: 'WARM COALS', line: 'A fistful of coals, still soft as bread. The Hearth was never a place. It was a fire someone carried here.' },
+    { wave: 4, name: 'MENDED POT', line: 'A cook pot, cracked and riveted. The Hearth was a kitchen before it was an arena.' },
+    { wave: 6, name: 'CHALK TALLY', line: 'Tally marks in tens. Something counts the waves. The arena is kept.' },
+    { wave: 8, name: 'KEEPER\'S APRON', line: 'A scorched apron. The keepers fed the fire by hand, until a grate was put on it.' },
+    { wave: 11, name: 'ASH FIGURINE', line: 'A child\'s toy soldier fired hard. The enemies are what the Hearth burned.' },
+    { wave: 13, name: 'COLD IRON GRATE', line: 'A grate sized for a name, not a log. The Hearth burns names.' },
+    { wave: 16, name: 'TORN LEDGER', line: 'A ledger of names, one page torn out clean. One name was spared.' },
+    { wave: 21, name: 'LIVE EMBER', line: 'An ember that will not burn your palm. The fire can be carried out.' }
+  ];
+
   // ---------------------------------------------------------------- state
   var kills = 0;
+  var collected = [];
+  var loopCount = 0;
   var runEnding = null;
   var secrets = {};
   var SECRETS = {
@@ -419,6 +503,19 @@
       showLines(NO_KILL_ENDING, 'ANOMALY', 'NOTHING REQUIRED FINISHING', 1000);
       return;
     }
+    if (wave >= 24) {
+      if (collected.length >= ITEMS.length) {
+        runEnding = 'break-room';
+        showLines(BREAK_ROOM_ENDING, 'SECRET', 'THE BREAK ROOM', 1000);
+      } else if (kills >= 150 || (score || 0) >= 120000) {
+        runEnding = 'clocked-out';
+        showLines(CLOCKED_OUT_ENDING, 'ENDING', 'CLOCKED OUT', 1000);
+      } else {
+        runEnding = 'shipped';
+        showLines(SHIPPED_ENDING, 'ENDING', 'SHIPPED', 1000);
+      }
+      return;
+    }
     if (wave >= 20) {
       // Act V finale: three final choices, reachable by how you played.
       if ((score || 0) >= 80000) {
@@ -462,6 +559,13 @@
     secrets[id] = true;
     if (VA.bus && VA.bus.emit) VA.bus.emit('toast', s.title + ': ' + s.line, 0xffd23f);
   }
+  function collectItem(idx) {
+    var it = ITEMS[idx];
+    if (!it || !isAdv()) return;
+    if (collected.indexOf(idx) >= 0) return;
+    collected.push(idx);
+    if (VA.bus && VA.bus.emit) VA.bus.emit('toast', it.name + ': ' + it.line, 0x39e0d0);
+  }
 
   // ---------------------------------------------------------------- wiring
   function init() {
@@ -470,7 +574,11 @@
       VA.bus.on('start', function () {
         if (!isAdv()) { showRoot(false); return; }
         curChapter = null; lineIdx = 0; completed = false;
-        kills = 0; runEnding = null; secrets = {};
+        kills = 0; runEnding = null; secrets = {}; collected = [];
+        try {
+          loopCount = (parseInt(localStorage.getItem('va_loop_count') || '0', 10) || 0) + 1;
+          localStorage.setItem('va_loop_count', String(loopCount));
+        } catch (e) { loopCount = (loopCount || 0) + 1; }
         showRoot(true);
         if (objEl) objEl.textContent = 'OBJECTIVE: Survive.';
         if (dlgEl) dlgEl.textContent = 'Rook: "Welcome to the Hearth, rookies."';
@@ -486,6 +594,10 @@
         if (n === 12) revealSecret('debug');
         if (n === 15) revealSecret('door');
         if (n === 19) revealSecret('first');
+        for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].wave === n) collectItem(i);
+        if (loopCount >= 2 && n === 1 && VA.bus.emit) {
+          VA.bus.emit('toast', 'THE TALLY KETTLE: You have run this loop ' + loopCount + ' times. I am not complaining. I am just saying the number keeps going up.', 0xffd23f);
+        }
       });
       VA.bus.on('killed', function (x, y, z, pts) {
         if (!isAdv()) return;
