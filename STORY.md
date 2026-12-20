@@ -7,7 +7,10 @@ You start alone: no pets, no drone.
 - **Wave 2: PIP** (the drone). A dead maintenance drone reboots and follows you. Press F to pat it.
 - **Wave 4: GAWKER.** It has been watching you from the dark since wave one. [B] STARE.
 - **Wave 6: FUZZO.** A stitched, grinning thing left behind by the Collector adopts you. [Z] ROAR.
-- **Waves 8 and 10:** the Collector speaks: it already has your footsteps (the Mimic), and wants the pets back.
+- **Pets start drowsy:** Gawker and Fuzzo fight beside you from the moment they join, but their skills and passives are asleep.
+- **Wave 8: THE NIGHTWARDEN** (superboss, 4500 HP) appears. The Collector says it keeps **THE LULLABELL**.
+- Kill it and the Lullabell drops, floats towards you and rings when you pick it up: **both pets awaken** (ROAR, STARE, shield regen and speed bonus).
+- **Wave 10:** the Collector speaks again.
 
 ## Premise ideas
 1. **The Collector's toy factory**: the Arena was a factory that built "companions"; the Collector keeps the failures. Pets are escaped failures, enemies are the ones that stayed loyal.

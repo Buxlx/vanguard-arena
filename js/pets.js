@@ -7,7 +7,7 @@
   var VA = window.VA, P, scene, T = 0;
   var built = false, fuzzo = null, gawker = null, beam = null, rings = [];
   var hud = null, toast = null, toastUntil = 0;
-  var own = { fuzzo: false, gawker: false }, roarCd = 0, stareCd = 0, ROAR_CD = 14, STARE_CD = 16;
+  var awake = false, own = { fuzzo: false, gawker: false }, roarCd = 0, stareCd = 0, ROAR_CD = 14, STARE_CD = 16;
   var shieldAcc = 0, tick = 0;
 
   function mat(hex, rough, em) {
@@ -211,7 +211,7 @@
   function resetPets() {
     if (!built) return;
     var p = P.pos;
-    own.fuzzo = own.gawker = false; fuzzo.pos.set(p.x - 2, 0, p.z + 1.5); gawker.pos.set(p.x + 2, 0, p.z + 1.5);
+    own.fuzzo = own.gawker = false; awake = false; fuzzo.pos.set(p.x - 2, 0, p.z + 1.5); gawker.pos.set(p.x + 2, 0, p.z + 1.5);
     fuzzo.leapT = -1; fuzzo.cd = 2; gawker.stare = 0; roarCd = 5; stareCd = 5; shieldAcc = 0; tick = 0;
     P.petSpeed = 1;
   }
@@ -250,7 +250,9 @@
   function stunE(e, s) { e.stun = Math.max(e.stun || 0, s); }
 
   function roar() {
-    if (!built || !own.fuzzo || !playing() || roarCd > 0) return;
+    if (!built || !own.fuzzo || !playing()) return;
+    if (!awake) { say('FUZZO IS ASLEEP', '#9a8f99'); return; }
+    if (roarCd > 0) return;
     roarCd = ROAR_CD; fuzzo.roar = 0.6; fuzzo.leapT = -1;
     var l = liveEnemies(), n = 0;
     for (var i = 0; i < l.length; i++) {
@@ -262,7 +264,9 @@
     say('FUZZO ROARS!', '#ffb347');
   }
   function stare() {
-    if (!built || !own.gawker || !playing() || stareCd > 0) return;
+    if (!built || !own.gawker || !playing()) return;
+    if (!awake) { say('GAWKER IS ASLEEP', '#9a8f99'); return; }
+    if (stareCd > 0) return;
     stareCd = STARE_CD; gawker.stare = 0.8;
     var fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), l = liveEnemies();
     for (var i = 0; i < l.length; i++) {
@@ -376,15 +380,16 @@
 
   function updateHud() {
     if (!hud) return;
+    if (toastUntil && performance.now() > toastUntil) { toast.style.opacity = 0; toastUntil = 0; }
     hud.style.display = playing() && (own.fuzzo || own.gawker) ? 'flex' : 'none';
     hud.roar.style.display = own.fuzzo ? '' : 'none'; hud.stare.style.display = own.gawker ? '' : 'none';
     var a = hud.roar, b = hud.stare;
+    if (!awake) { a.fill.style.width = '0'; b.fill.style.width = '0'; a.style.opacity = b.style.opacity = 0.4; a.txt.textContent = '[Z] zzz'; b.txt.textContent = '[B] zzz'; return; }
     a.fill.style.width = (roarCd > 0 ? (1 - roarCd / ROAR_CD) : 1) * 100 + '%';
     b.fill.style.width = (stareCd > 0 ? (1 - stareCd / STARE_CD) : 1) * 100 + '%';
     a.style.opacity = roarCd > 0 ? 0.6 : 1; b.style.opacity = stareCd > 0 ? 0.6 : 1;
     a.txt.textContent = '[Z] ROAR' + (roarCd > 0 ? ' ' + Math.ceil(roarCd) : '');
     b.txt.textContent = '[B] STARE' + (stareCd > 0 ? ' ' + Math.ceil(stareCd) : '');
-    if (toastUntil && performance.now() > toastUntil) { toast.style.opacity = 0; toastUntil = 0; }
   }
 
   var Pets = VA.Pets = {};
@@ -398,9 +403,9 @@
     roarCd = Math.max(0, roarCd - dt); stareCd = Math.max(0, stareCd - dt);
     if (own.fuzzo) updateFuzzo(dt);
     if (own.gawker) updateGawker(dt); else beam.visible = false;
-    P.petSpeed = own.gawker ? 1.12 : 1;
+    P.petSpeed = own.gawker && awake ? 1.12 : 1;
     // Thick Fur: +1.5 shield per second up to 25
-    if (own.fuzzo && P.shield < 25) {
+    if (own.fuzzo && awake && P.shield < 25) {
       shieldAcc += dt * 1.5;
       if (shieldAcc >= 1) { var add = Math.floor(shieldAcc); shieldAcc -= add; P.shield = Math.min(25, (P.shield || 0) + add); if (VA.bus && VA.bus.emit) VA.bus.emit('shield', P.shield, P.maxShield || 50); }
     }
@@ -427,6 +432,12 @@
     ringFx(u.pos.x, 0.2, u.pos.z, name === 'fuzzo' ? 0xffa63d : 0xff2a3a, 5, 0.8);
     if (name === 'fuzzo') roarCd = 3; else stareCd = 3;
   };
+  Pets.awaken = function () {
+    if (!built || awake) return; awake = true; roarCd = stareCd = 0;
+    [fuzzo, gawker].forEach(function (u) { ringFx(u.pos.x, 0.2, u.pos.z, 0xfff1b0, 7, 1.1); });
+    ringFx(P.pos.x, 0.2, P.pos.z, 0xfff1b0, 9, 1.2);
+  };
+  Pets.isAwake = function () { return awake; };
   Pets.owns = function (n) { return !!own[n]; };
   Pets.roar = roar; Pets.stare = stare;
   Pets.debug = function () { return { fuzzo: fuzzo, gawker: gawker }; };
