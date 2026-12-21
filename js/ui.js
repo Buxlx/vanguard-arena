@@ -1353,7 +1353,7 @@
   }
 
   function requestLock() {
-    if (isTouch || !canvas) return;
+    if (!canvas) return;
     if (document.pointerLockElement === canvas) return;
     if (!canvas.requestPointerLock) { lockRefused = true; return; }
     try {
@@ -1395,7 +1395,11 @@
     }
     if (VA.state.paused) return;
     if (c === 'Space' || c.indexOf('Arrow') === 0 || c === 'Tab') e.preventDefault();
-    if (e.repeat) return;
+    if (e.repeat) {
+      // Recover a held movement key after focus loss cleared the key table.
+      if (!keys[c] && (c === 'KeyW' || c === 'KeyA' || c === 'KeyS' || c === 'KeyD' || c.indexOf('Arrow') === 0)) { keys[c] = true; recomputeMove(); }
+      return;
+    }
     keys[c] = true;
     if (c === 'KeyW' || c === 'KeyA' || c === 'KeyS' || c === 'KeyD' || c.indexOf('Arrow') === 0) recomputeMove();
     else if (c === 'Space') VA.input.jump = true;
@@ -1424,20 +1428,30 @@
     if (c === 'KeyW' || c === 'KeyA' || c === 'KeyS' || c === 'KeyD' || c.indexOf('Arrow') === 0) recomputeMove();
   }
 
+  // True for the game view itself, including the touch zones that cover it on
+  // touch-capable laptops, so a mouse still aims and fires there.
+  function onGameSurface(t) {
+    if (t === canvas || t === root) return true;
+    return !!(t && t.closest && t.closest('.va-zone'));
+  }
   function onMouseMove(e) {
-    if (!VA.state.playing || VA.state.paused || isTouch && !locked && !dragging) return;
+    if (!VA.state.playing || VA.state.paused) return;
+    var fromTouch = !!(e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents);
+    if (fromTouch) return;
     if (locked) {
       VA.input.lookDX += e.movementX || 0;
       VA.input.lookDY += e.movementY || 0;
-    } else if (dragging) {
-      VA.input.lookDX += e.movementX !== undefined ? e.movementX : 0;
-      VA.input.lookDY += e.movementY !== undefined ? e.movementY : 0;
+    } else if (dragging || (lockRefused && !isTouch)) {
+      // No pointer lock (embedded preview, or a device that refused it): let
+      // plain mouse movement turn the view on desktop.
+      VA.input.lookDX += e.movementX || 0;
+      VA.input.lookDY += e.movementY || 0;
     }
   }
   function onMouseDown(e) {
     if (isTouch && e.pointerType === 'touch') return;
     if (!VA.state.playing || VA.state.paused) return;
-    if (e.target !== canvas && e.target !== root) return;
+    if (!onGameSurface(e.target)) return;
     if (e.button === 2) { VA.input.aim = true; return; }
     if (e.button !== 0) return;
     if (!locked) {
@@ -1465,7 +1479,7 @@
   var wheelAcc = 0;
   function onWheel(e) {
     if (!VA.state.playing || VA.state.paused) return;
-    if (e.target !== canvas && e.target !== root) return;
+    if (!onGameSurface(e.target)) return;
     e.preventDefault();
     wheelAcc += e.deltaY;
     if (Math.abs(wheelAcc) >= 40) { wheelAcc = 0; VA.input.switchWeapon = true; }
