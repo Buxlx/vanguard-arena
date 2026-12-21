@@ -37,6 +37,14 @@ development (no sandboxed browser was available), only checked for valid
 JavaScript (`node --check`) at every step. Expect some rough edges, especially
 around the third-person body/weapon pose.
 
+## Ara characters and emotes
+
+The lobby operator stage shows a full-detail Ara 3D Gen character (when the CDN
+is reachable, otherwise a chibi figure). Drag the stage figure to spin it, and
+use the emote buttons to play a clip. The same Ara character becomes the player
+body in third-person view. Press `B` in third person to play a lobby emote in
+the arena, and clear a boss to trigger a victory cheer.
+
 ## `unreal/VanguardArena/`
 
 A separate, parallel effort: a from-scratch Unreal Engine 5.4 C++ gameplay

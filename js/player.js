@@ -162,7 +162,10 @@
   var ARA_GAME_ANIMS = ['rifle_idle', 'rifle_aim', 'rifle_run', 'rifle_sprint', 'rifle_walk',
     'rifle_strafe_left', 'rifle_strafe_right', 'rifle_fire', 'rifle_reload',
     'jump_start', 'jump_air', 'jump_land', 'fall', 'throw_grenade'];
+  // The same six lobby emote clips Claude's operator stage plays.
+  var ARA_EMOTE_ANIMS = ['wave', 'bow', 'clap', 'cheer', 'thumbs_up', 'dance_groove'];
   P.ARA_GAME_ANIMS = ARA_GAME_ANIMS;
+  P.ARA_EMOTE_ANIMS = ARA_EMOTE_ANIMS;
   var araBody = null, araRig = null, araPivot = null, araTok = 0, araLoadId = null;
   var araMod = null, araModP = null, araNameToId = null, araGlbCache = {};
   var araTmp = new THREE.Vector3();
@@ -1135,7 +1138,7 @@
     }
     if (!araGlbCache[id]) {
       araGlbCache[id] = loadAraModuleP().then(function (ara) {
-        return ara.createCharacterGLB('The Soldier', { detail: 'medium', animations: ARA_GAME_ANIMS, weapon: 'rifle', colors: araColors(ch) });
+        return ara.createCharacterGLB('The Soldier', { detail: 'medium', animations: ARA_GAME_ANIMS.concat(ARA_EMOTE_ANIMS), weapon: 'rifle', colors: araColors(ch) });
       });
       araGlbCache[id].catch(function () { delete araGlbCache[id]; });
     }
@@ -1412,7 +1415,7 @@
     for (var c = 0; c < gltf.animations.length; c++) {
       var clip = gltf.animations[c];
       var id = araNameToId[clip.name] || clip.name;
-      if (ARA_GAME_ANIMS.indexOf(id) < 0) continue;
+      if (ARA_GAME_ANIMS.indexOf(id) < 0 && ARA_EMOTE_ANIMS.indexOf(id) < 0) continue;
       actions[id] = mixer.clipAction(clip); n++;
     }
     araBody = {
@@ -1450,6 +1453,14 @@
     A.lockId = id;
     return true;
   }
+  // Plays one Ara emote clip on the live third-person body (same clips as the
+  // lobby stage). Returns false when the body is not ready or not visible.
+  P.emote = function (id) {
+    if (!araBody || curEffectiveView !== 'third') return false;
+    var act = araBody.actions[id];
+    if (!act) return false;
+    return playAraOnce(id, 0.15, 1, Math.min(2.4, act.getClip().duration));
+  };
   function updateAraBody(dt, speedH, aiming, firing, isReloading) {
     var A = araBody; if (!A) return;
     if (A.lock > 0) A.lock = Math.max(0, A.lock - dt);
@@ -2079,7 +2090,7 @@
     makeHM();
     if (!listening && VA.bus && VA.bus.on) {
       listening = true;
-      VA.bus.on('killed', function () {
+      VA.bus.on('killed', function (x, y, z, pts) {
         for (var i = 0; i < WEAPONS.length; i++) {
           ammo[i].reserve = Math.min(WEAPONS[i].reserveMax, ammo[i].reserve + WEAPONS[i].killAmmo);
         }
@@ -2088,6 +2099,10 @@
           if (killHeal > 0 && !isUnplugged() && !P.dead && P.health < maxHP) {
             P.health = Math.min(maxHP, P.health + killHeal);
             emit('health', P.health, maxHP);
+          }
+          // Boss kill: the Ara body does a quick victory cheer in third person.
+          if (pts >= 2000 && curEffectiveView === 'third' && araBody && araBody.actions.cheer && !P.dead) {
+            playAraOnce('cheer', 0.2, 1, 1.3);
           }
         }
       });

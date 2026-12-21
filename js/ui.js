@@ -496,7 +496,8 @@
         '<li><kbd>SPACE</kbd> Jump</li><li><kbd>R</kbd> Reload</li>' +
         '<li><kbd>G</kbd> Throw grenade</li><li><kbd>T</kbd> Change grenade type</li>' +
         '<li><kbd>1</kbd>-<kbd>5</kbd> Select weapon</li><li><kbd>Q</kbd> <kbd>WHEEL</kbd> Next weapon</li>' +
-        '<li><kbd>V</kbd> Switch camera view</li><li><kbd>ESC</kbd> Pause</li>');
+        '<li><kbd>V</kbd> Switch camera view</li><li><kbd>B</kbd> Emote (third person)</li>' +
+        '<li><kbd>F</kbd> Pet drone</li><li><kbd>ESC</kbd> Pause</li>');
     }
     els.menuNote = el('div', 'va-note', mc, isTouch ? '' : 'Click PLAY to capture the mouse. Esc pauses. Press F to pet the drone.');
 
@@ -643,7 +644,8 @@
       figLastPaint = now;
       for (var i = 0; i < figPreviews.length; i++) {
         var fp = figPreviews[i];
-        if (!fp.container || fp.container.clientWidth === 0) continue;
+        if (fp.container && fp.container.clientWidth === 0) continue;
+        if (fp.autoRotate === false && fp.resumeAt && now >= fp.resumeAt) { fp.autoRotate = true; fp.resumeAt = 0; }
         if (fp.figure && fp.autoRotate !== false) fp.figure.rotation.y += 0.03;
         if (fp.mixer) fp.mixer.update(Math.min(0.25, (now - (fp._lastT || now)) / 1000));
         fp._lastT = now;
@@ -899,7 +901,7 @@
       function down(e) {
         dragging = true; lastX = e.clientX;
         stageFig.classList.add('dragging');
-        if (stageRefs.entry) stageRefs.entry.autoRotate = false;
+        if (stageRefs.entry) { stageRefs.entry.autoRotate = false; stageRefs.entry.resumeAt = 0; }
         try { stageFig.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       }
       function move(e) {
@@ -910,6 +912,7 @@
       function up(e) {
         dragging = false;
         stageFig.classList.remove('dragging');
+        if (stageRefs.entry) stageRefs.entry.resumeAt = ((window.performance && performance.now) ? performance.now() : Date.now()) + 2500;
         try { stageFig.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
       }
       stageFig.addEventListener('pointerdown', down);
@@ -1370,6 +1373,7 @@
     VA.input.moveX = x; VA.input.moveY = y;
   }
 
+  var emoteIdx = 0;
   function onKeyDown(e) {
     if (!VA.state.playing) {
       if (e.code === 'Escape' && panels.settings.classList.contains('show')) { closeSettings(); return; }
@@ -1400,6 +1404,12 @@
     else if (c === 'KeyG') VA.input.grenade = true;
     else if (c === 'KeyT') VA.input.grenadeSwitch = true;
     else if (c === 'KeyV') VA.input.viewToggle = true;
+    else if (c === 'KeyB') {
+      var em = EMOTES[emoteIdx % EMOTES.length]; emoteIdx++;
+      var ch = (VA.character && VA.character()) || {};
+      if (VA.Player && VA.Player.emote && VA.Player.emote(em.id)) toast('EMOTE: ' + em.label.toUpperCase(), hexCss(ch.accent || '#ffd23f'));
+      else toast('EMOTE NEEDS THIRD PERSON (V)', '#ffd23f');
+    }
     else if (c === 'KeyF') {
       if (VA.Player && VA.Player.petDrone) {
         var pn = VA.Player.petDrone();
