@@ -1373,7 +1373,9 @@
   function onKeyDown(e) {
     if (!VA.state.playing) {
       if (e.code === 'Escape' && panels.settings.classList.contains('show')) { closeSettings(); return; }
-      if ((e.code === 'Enter' || e.code === 'Space') && els.menu.classList.contains('show') && document.activeElement && document.activeElement.tagName !== 'BUTTON') {
+      var ae = document.activeElement;
+      var typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
+      if ((e.code === 'Enter' || e.code === 'Space') && els.menu.classList.contains('show') && ae && ae.tagName !== 'BUTTON' && !typing) {
         e.preventDefault(); startGame();
       }
       return;

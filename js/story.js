@@ -406,7 +406,13 @@
       if (typing) { finishType(); return; }
       nextLine();
     }
-    window.addEventListener('keydown', function (e) { if (e.code === 'Space') { e.preventDefault(); advance(); } });
+    window.addEventListener('keydown', function (e) {
+      if (e.code !== 'Space') return;
+      var t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      e.preventDefault();
+      advance();
+    });
     root.addEventListener('click', advance);
   }
 
