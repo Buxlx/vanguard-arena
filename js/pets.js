@@ -264,7 +264,7 @@
     var bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
     beam = new THREE.Line(bg, new THREE.LineBasicMaterial({ color: 0xff2a3a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, fog: false, depthWrite: false }));
     beam.frustumCulled = false; beam.visible = false; scene.add(beam);
-    makeHud(); built = true; resetPets();
+    if (!hud) makeHud(); built = true; resetPets();
   }
 
   function resetPets() {
@@ -278,6 +278,7 @@
   // ------------------------------------------------------------------ HUD
   function makeHud() {
     hud = document.createElement('div');
+    hud.id = 'vaPetHud';
     hud.style.cssText = 'position:fixed;left:12px;bottom:92px;display:none;gap:8px;z-index:5;font-family:Rajdhani,system-ui,sans-serif;';
     function badge(key, name, color, fn) {
       var b = document.createElement('div');
@@ -295,6 +296,7 @@
     toast = document.createElement('div');
     toast.style.cssText = 'position:fixed;left:0;right:0;top:30%;text-align:center;pointer-events:none;z-index:6;opacity:0;font-family:Bungee,Impact,system-ui,sans-serif;font-size:clamp(18px,4vw,34px);letter-spacing:.12em;color:#fff;text-shadow:0 0 16px #000,0 0 22px currentColor;transition:opacity .15s;';
     document.body.appendChild(toast);
+    if (VA.HudEdit && VA.HudEdit.apply) VA.HudEdit.apply();   // restore the player's saved HUD layout
   }
   function say(t, color) { toast.textContent = t; toast.style.color = color; toast.style.opacity = 1; toastUntil = performance.now() + 900; }
 
@@ -498,6 +500,7 @@
     [fuzzo, gawker].forEach(function (u) { ringFx(u.pos.x, 0.2, u.pos.z, 0xfff1b0, 7, 1.1); });
     ringFx(P.pos.x, 0.2, P.pos.z, 0xfff1b0, 9, 1.2);
   };
+  Pets.ensureHud = function () { if (!hud) makeHud(); return hud; };   // the HUD layout editor needs the badges before a match
   Pets.isAwake = function () { return awake; };
   Pets.owns = function (n) { return !!own[n]; };
   Pets.roar = roar; Pets.stare = stare;

@@ -1123,7 +1123,7 @@
       if (p.y < 0.1) { killProjectile(p, true); continue; }
       if (P && P.pos && !P.dead) {
         var hx = p.x - P.pos.x, hz = p.z - P.pos.z;
-        if (hx * hx + hz * hz < 0.55 * 0.55 && p.y > P.pos.y - 0.15 && p.y < P.pos.y + 1.9) {
+        if (hx * hx + hz * hz < 0.55 * 0.55 && p.y > P.pos.y - 0.15 && p.y < P.pos.y + (P.height || 1.8) + 0.1) {   // crouching and sliding shrink the hit zone
           killProjectile(p, true);
           try { P.takeDamage(p.dmg, p.x - p.dx * 2, p.z - p.dz * 2); } catch (err) { /* ignore */ }
           continue;
@@ -1248,6 +1248,7 @@
   }
 
   // VA.Enemies.blast: kind 'frag' (linear falloff), 'stun' (freeze 4 s), 'fire' (burn zone 5 s, 25 dps)
+  E.stun = function (e, secs) { if (e && !e.dead) stunEnemy(e, secs); };   // used by the player's slide tackle
   E.blast = function (x, y, z, radius, damage, kind) {
     if (!inited) return;
     kind = kind || 'frag';

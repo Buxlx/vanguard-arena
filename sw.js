@@ -1,5 +1,5 @@
 /* Vanguard Arena service worker: precaches the whole game so it runs offline. */
-var CACHE = 'va-cache-v7';
+var CACHE = 'va-cache-v8';
 var FILES = [
   './fonts/bungee-latin-400-normal.woff2',
   './fonts/fonts.css',
@@ -14,6 +14,9 @@ var FILES = [
   './js/pets.js',
   './js/style.js',
   './js/blood.js',
+  './js/gore.js',
+  './js/emotes.js',
+  './js/hudedit.js',
   './js/extras.js',
   './js/story.js',
   './js/pickups.js',

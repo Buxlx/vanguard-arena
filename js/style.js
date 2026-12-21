@@ -1,9 +1,10 @@
-/* NOIR PLUSH look: dark studio, black fur, bone-white accents, bloodshot red.
-   Applied to the whole game (world, enemies, pets, UI). Press N to compare with the original look. */
+/* NOIR PLUSH grade: dark studio, desaturated, bone-white accents, bloodshot red.
+   OFF by default: the bright, saturated look is the standard look of the game (gore.js turns it
+   grim only while the Mimic is close). Press N to switch this permanent noir grade on or off. */
 (function () {
   'use strict';
-  var KEY = 'va_noir', on = true;
-  try { if (localStorage.getItem(KEY) === '0') on = false; } catch (e) { /* storage unavailable */ }
+  var KEY = 'va_noir2', on = false;                  // new key: older saved choices no longer force the dark look
+  try { if (localStorage.getItem(KEY) === '1') on = true; } catch (e) { /* storage unavailable */ }
 
   var css = document.createElement('style');
   css.textContent =

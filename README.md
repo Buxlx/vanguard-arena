@@ -29,6 +29,7 @@ from local `lib/` (three r128 + postprocessing bundled), so the game runs offlin
 - `js/enemies.js` — enemy roster, waves, health bars, death effects, boss fights.
 - `js/pickups.js` — healing/ammo/grenade pickups, spawn logic.
 - `js/ui.js` — HUD, home screen, settings, touch controls.
+- `js/gore.js`, `js/emotes.js`, `js/hudedit.js` — gore near the Mimic, the emote menu, and the HUD layout editor (details below).
 - `CONTRACT.md` — the interface contract these modules were built against (useful background on module boundaries and pending/known gaps).
 
 ## Status
@@ -85,7 +86,7 @@ npm run camelrun:agent
 - On mobile, tap the ROAR / STARE badges bottom-left. The existing pet drone is unchanged.
 
 ## Noir Plush look (`js/style.js`)
-Whole-game dark studio grade (desaturated world, bone-white and blood-red UI, vignette, film grain), matching the plush-monster art direction. Press **N** to compare with the original bright look. Ideas: `IDEAS-NOIR.md`.
+Whole-game dark studio grade (desaturated world, bone-white and blood-red UI, vignette, film grain), matching the plush-monster art direction. The game starts in the original bright look; press **N** to switch the Noir grade on or off (it remembers your choice). Ideas: `IDEAS-NOIR.md`.
 
 ## Blood (`js/blood.js`)
 Getting hit splatters blood on the screen, which then runs down the lens. Below about half health the screen edge goes wet red and keeps dripping.
@@ -97,3 +98,15 @@ Pets join drowsy. Their skills only wake after you kill the superboss **The Nigh
 
 ## Fur (`js/pets.js`)
 Pets use thousands of instanced curly strands, curled and swayed in the vertex shader. A spring makes the fur lag behind movement, overshoot and settle, and flare when a pet pounces, roars or stares. Strand count is reduced on phones. Textures for skin and eyes are 512 pixels.
+
+## Crouch and slide (`js/player.js`)
+Hold **C** or **Ctrl** to crouch (lower, slower, tighter spread, lower hit zone; it stays crouched under a low ceiling). Tap crouch while running to **slide**: a speed burst that fades out over about 0.9 seconds, steerable a little, slides under low gaps and dodges chest-high shots. Sliding into an enemy tackles it for 22 damage and a short stun. There is a short cooldown between slides. On touch there is a **CROUCH** button next to GREN.
+
+## Emotes (`js/emotes.js`)
+Press **E** (or tap **EMOTE**), then **1-6** or tap: Wave, Bow, Clap, Cheer, Thumbs Up, Dance. The camera swings in front of your operator while it performs; Dance loops. Moving, shooting, aiming, jumping, ducking, reloading, switching weapons or taking a hit cancels the emote, and you can't start one in the air or while sliding. When the online character (Ara) is loaded the emote clips are requested from it and the built-in poses are the fallback.
+
+## Gore near the Mimic (`js/gore.js`, `js/blood.js`, `js/fear.js`)
+The game looks bright and clean until the Mimic's shadow gets close. The closer it is, the more the screen fills with bloodshot veins, red drips from the top edge and splatters; the fear vignette turns blood red; the Mimic leaves bloody boot prints along the path it copies from you and drips from its hands. Moving away lets it fade. Getting hit still splatters the lens as before.
+
+## HUD layout editor (`js/hudedit.js`)
+Open **HUD LAYOUT** from the main menu or the pause menu (the game stays frozen behind it). Drag any piece to move it, use the slider (or **+ / -**) to resize it, **HIDE / SHOW**, **RESET PIECE** or **RESET ALL**. Arrow keys nudge the selected piece (Shift for bigger steps), **H** hides, **R** resets, **Esc** is DONE. The toolbar can be dragged out of the way and folded; picking a piece from the chip list moves the toolbar off it. Layouts are saved separately for landscape and portrait. PAUSE can be moved and resized but never hidden. Needs a browser with the CSS `translate` and `scale` properties (any recent Chrome, Safari or Firefox).

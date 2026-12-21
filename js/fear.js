@@ -6,9 +6,9 @@
 
   var vig = document.createElement('div');
   vig.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;' +
-    'background:radial-gradient(ellipse at center,rgba(10,0,25,0) 30%,rgba(25,0,12,.55) 70%,rgba(8,0,6,.96) 100%);';
+    'background:radial-gradient(ellipse at center,rgba(60,0,8,0) 28%,rgba(72,0,10,.55) 68%,rgba(20,0,4,.96) 100%);';
   var tint = document.createElement('div');
-  tint.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;background:rgba(18,0,30,.7);';
+  tint.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;background:rgba(74,0,10,.62);mix-blend-mode:multiply;';
   var gray = document.createElement('div');
   gray.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;display:none;background:#808080;mix-blend-mode:saturation;';
   var msg = document.createElement('div');

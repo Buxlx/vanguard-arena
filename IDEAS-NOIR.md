@@ -49,3 +49,27 @@ Not built yet: 1-13, 19, 20.
 36. **Burnt tips**: standing near explosions singes the strand tips grey.
 37. **Fur lighting**: a soft rim light from the flashlight mode so fur glows at the edges.
 38. **Real groom**: export the pets' strands to Unreal as groom assets for the UE 5.8 version.
+
+## Status after round 5 (gore.js, emotes.js, hudedit.js, crouch and slide in player.js)
+Built: 39 gore creeping in as the Mimic gets close, 40 its bloody boot prints, 41 slide tackle, 42 emote camera, 43 HUD layout editor.
+Not built yet: 1-13, 19, 20, 23-30, 32-38, 44-56.
+
+## Round 5 (all written and tested by Claude directly, no real swarm of agents; 39-43 are built, 44 onwards are ideas)
+39. **Gore creep** (built): the arena stays bright and cartoon-clean; the closer the Mimic's shadow, the more bloodshot veins, red curtain drips and splats take over the screen.
+40. **Bloody boot prints** (built): the Mimic leaves red prints along the path it copies from you; they fade after about 16 seconds, so you can tell where it has been.
+41. **Slide tackle** (built): slide at 7.5 speed or more to dash low; hitting an enemy does 22 damage and stuns it for about 0.9 seconds. Enemy shots aim chest-high, so a slide also dodges.
+42. **Emote camera** (built): the camera swings to the front for Wave, Bow, Clap, Cheer, Thumbs Up and Dance; any action cancels it.
+43. **HUD layout editor** (built): drag, resize and hide every HUD piece from the main menu or the pause menu, saved per orientation.
+44. **HUD presets**: Lefty (mirrors the HUD and swaps the move and look zones), Minimal, Big Thumbs, saved as named slots and shareable as a short code.
+45. **Snap guides**: while dragging, pieces snap to screen edges, the centre line and each other, with a faint grid toggle.
+46. **HUD opacity and colour-blind palettes**: per-piece opacity slider, plus a palette that replaces red and green health with blue and orange.
+47. **Emote unlocks**: bosses drop emotes; The Nightwarden drops a lullaby dance.
+48. **Pet emotes**: when you emote, Fuzzo and Gawker copy it a beat later; Gawker blinks in time with the dance.
+49. **Dance-off with the Mimic**: it already copies your footsteps, so emoting near it makes it mimic the pose and freeze for 2 seconds.
+50. **Vault and wall slide**: low gaps already work for sliding; add mantling over crates and a short wall slide.
+51. **Crouch-peek**: crouching at a corner leans the camera so you can fire from cover.
+52. **Slide shove**: sliding bumps small props and kicks up sparks.
+53. **Gore setting**: Off, Low or Full, plus an optional blood trail that points at the Mimic.
+54. **Photo mode**: pause, free camera, strike an emote, hide the HUD (pairs with idea 8).
+55. **Slide pip**: a small blue pip on the HUD while the slide dodge window is active, and a cooldown ring.
+56. **Emote on the pause screen**: your operator performs your favourite emote behind the pause menu.

@@ -11,6 +11,7 @@ You start alone: no pets, no drone.
 - **Wave 8: THE NIGHTWARDEN** (superboss, 4500 HP) appears. The Collector says it keeps **THE LULLABELL**.
 - Kill it and the Lullabell drops, floats towards you and rings when you pick it up: **both pets awaken** (ROAR, STARE, shield regen and speed bonus).
 - **Wave 10:** the Collector speaks again.
+- **The Mimic's shadow:** the arena is bright and cheerful until the Mimic gets close; then the screen goes gory and its bloody footprints show where it has been.
 
 ## Premise ideas
 1. **The Collector's toy factory**: the Arena was a factory that built "companions"; the Collector keeps the failures. Pets are escaped failures, enemies are the ones that stayed loyal.
