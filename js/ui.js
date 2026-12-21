@@ -161,6 +161,9 @@
     /* touch */
     '.va-touch-layer{position:absolute;inset:0;pointer-events:none;display:none}',
     'body.va-touch #ui.playing .va-touch-layer{display:block}',
+    /* fallback look: hide the system cursor during play when pointer lock failed */
+    'body.va-fallback-look #game,body.va-fallback-look #ui{cursor:none}',
+    'body.va-fallback-look #ui.playing #game,body.va-fallback-look #ui.playing{cursor:none}',
     '.va-zone{position:absolute;top:0;bottom:0;pointer-events:auto}',
     '.va-zone.l{left:0;width:45%}.va-zone.r{right:0;width:55%}',
     '.va-stick{position:absolute;opacity:var(--to);width:calc(132px * var(--ts));height:calc(132px * var(--ts));margin:calc(-66px * var(--ts)) 0 0 calc(-66px * var(--ts));border-radius:50%;border:4px solid rgba(25,211,197,.85);background:rgba(25,211,197,.14);display:none;pointer-events:none}',
@@ -1114,6 +1117,7 @@
     try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) { /* ignore */ }
     if (document.exitPointerLock && document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) { /* ignore */ } }
     showPanel('pause');
+    syncCursor();
   };
   UI.resume = function () {
     if (!VA.state.paused) return;
@@ -1121,6 +1125,7 @@
     stamp = performance.now();
     showPanel('');
     requestLock();
+    syncCursor();
   };
   function quitHome() {
     VA.state.playing = false;
@@ -1355,11 +1360,28 @@
   function requestLock() {
     if (!canvas) return;
     if (document.pointerLockElement === canvas) return;
+    // In an embedded preview (iframe) or any context without pointer-lock
+    // permission, requestPointerLock either throws or never resolves. Detect
+    // that up front so the mouse-look fallback is active from the first move.
+    try {
+      if (window !== window.top) { lockRefused = true; }
+    } catch (e) { lockRefused = true; }
     if (!canvas.requestPointerLock) { lockRefused = true; return; }
     try {
       var r = canvas.requestPointerLock();
-      if (r && r.catch) r.catch(function () { lockRefused = true; });
+      if (r && typeof r.then === 'function') {
+        r.then(function () { /* lock acquired; onLockChange will clear lockRefused */ }).catch(function () { lockRefused = true; });
+      } else if (r && typeof r.catch === 'function') {
+        r.catch(function () { lockRefused = true; });
+      } else {
+        // Older browsers return undefined; rely on the timeout below.
+      }
     } catch (e) { lockRefused = true; }
+    // If the lock is not granted within 150 ms, assume it was refused and
+    // enable the free mouse-look fallback so the view never freezes.
+    setTimeout(function () {
+      if (document.pointerLockElement !== canvas) { lockRefused = true; }
+    }, 150);
   }
 
   // ---------------------------------------------------------------- keyboard / mouse
@@ -1454,11 +1476,11 @@
     if (!onGameSurface(e.target)) return;
     if (e.button === 2) { VA.input.aim = true; return; }
     if (e.button !== 0) return;
-    if (!locked) {
+    if (!locked && !lockRefused) {
       requestLock();
-      // fallback: click-drag to aim (also fires)
-      dragging = true;
     }
+    // fallback: click-drag to aim (also fires) when pointer lock is refused
+    if (!locked) { dragging = true; }
     VA.input.fire = true;
   }
   function onMouseUp(e) {
@@ -1469,12 +1491,19 @@
   }
   function onLockChange() {
     locked = document.pointerLockElement === canvas;
-    if (locked) { dragging = false; lockRefused = false; }
+    if (locked) { dragging = false; lockRefused = false; document.body.classList.remove('va-fallback-look'); }
     else if (VA.state.playing) {
       VA.input.fire = false;
       if (prevLocked && !VA.state.paused) UI.pause();
+      if (lockRefused) document.body.classList.add('va-fallback-look');
     }
     prevLocked = locked;
+    syncCursor();
+  }
+  function syncCursor() {
+    var playing = !!(VA.state && VA.state.playing && !VA.state.paused);
+    if (playing && (lockRefused || !locked)) document.body.classList.add('va-fallback-look');
+    else document.body.classList.remove('va-fallback-look');
   }
   var wheelAcc = 0;
   function onWheel(e) {
@@ -1674,6 +1703,7 @@
       resetInput();
       els.root.classList.add('playing');
       VA.state.paused = false;
+      syncCursor();
       clearHudFx();
       els.wave.textContent = 'WAVE 1';
       els.left.textContent = '';
