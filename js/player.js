@@ -169,8 +169,11 @@
   var moveYawSm = 0, moveYawSet = false;
   var throwAnimT = 0, hitFlinchT = 0;
   var animPhase = 0, runK = 0, groundK = 1, aimK = 0;
+  var airT = 0, landAmp = 0, landT = 0, landK = 0;   // jump clock + landing absorption
   var curEffectiveView = 'first';
   var tmpV2 = new THREE.Vector3();
+  var _soleV = new THREE.Vector3();
+  var _SOLE_Z = [0.06, -0.05, -0.165];               // heel, ball, toe of the boot sole
 
   // Ara 3D Gen body for the live player (third-person view). It is the same Ara
   // character the lobby shows, read with the r128 GLTFLoader so it can draw in
@@ -1410,8 +1413,8 @@
     // Batch all skinned parts into one body mesh and one outline mesh.
     try { mergeSkinnedBody(T, root, { gradientMap: grad, outlineMat: outMat }); }
     catch (me) { if (window.console) console.warn('Ara body merge skipped', me); }
-    var hand = null;
-    root.traverse(function (o) { if (o.isBone && o.name === 'RightHand') hand = o; });
+    var hand = null, bones = {};
+    root.traverse(function (o) { if (o.isBone) { bones[o.name] = o; if (o.name === 'RightHand') hand = o; } });
     var wrap = new T.Group();
     wrap.rotation.y = Math.PI; // Ara faces +Z; the game body faces -Z
     wrap.add(root);
@@ -1435,7 +1438,7 @@
       actions[id] = mixer.clipAction(clip); n++;
     }
     araBody = {
-      charId: charId, wrap: wrap, root: root, mixer: mixer, actions: actions, clipCount: n,
+      charId: charId, wrap: wrap, root: root, mixer: mixer, actions: actions, clipCount: n, bones: bones, baseQ: {},
       current: null, lock: 0, lockId: '', wasGround: true, airT: 0, hand: hand, pivot: araPivot
     };
     if (araRig) araRig.visible = false;
@@ -1469,15 +1472,34 @@
     A.lockId = id;
     return true;
   }
+  // ---- Ara skeleton overlay: the Ara clip library has no crouch or slide
+  // clip, so slow the base clip and rotate real bones after mixer.update for
+  // crouch, crouch walk, slide and landing (no scale squash, feet stay grounded).
+  var _araEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+  var _araQuat = new THREE.Quaternion();
+  var _araFootV = new THREE.Vector3();
+  var ARA_FEET = ['LeftFoot', 'LeftToeBase', 'RightFoot', 'RightToeBase'];
+  var ARA_OVERLAY = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot'];
+  function araRot(A, name, x, y, z) {
+    var b = A.bones && A.bones[name]; if (!b) return;
+    if (!x && !y && !z) return;
+    _araEuler.set(x, y || 0, z || 0, 'XYZ');
+    _araQuat.setFromEuler(_araEuler);
+    b.quaternion.multiply(_araQuat);
+  }
   function updateAraBody(dt, speedH, aiming, firing, isReloading) {
     var A = araBody; if (!A) return;
     if (A.lock > 0) A.lock = Math.max(0, A.lock - dt);
     var inp = VA.input || {};
     A.airT = onGround ? 0 : A.airT + dt;
     var moving = speedH > 0.6;
+    var cK = stanceK.crouch, sK = stanceK.slide, lK = landK, ew = Math.min(1, emoteK);
     // Landing: one short crouch before moving on.
     if (onGround && !A.wasGround && A.actions.jump_land) playAraOnce('jump_land', 0.06, 1.5, 0.26);
     A.wasGround = onGround;
+    // While crouched or sliding, slow the idle/aim clip and drive the skeleton
+    // with the stance overlay below instead of a running clip.
+    var stancePose = (cK > 0.03 || sK > 0.03) && onGround && !(emoteOn && A.actions[emoteId]);
     if (A.lock > 0) {
       // a one-shot clip is still playing
     } else if (emoteOn && A.actions[emoteId]) {
@@ -1491,6 +1513,8 @@
         var dur = rs ? rs.getClip().duration : 2.2;
         setAraAction('rifle_reload', 0.12, dur / Math.max(0.3, reloadTotal));
       }
+    } else if (stancePose) {
+      setAraAction(aiming ? 'rifle_aim' : 'rifle_idle', 0.14, 0.45 - 0.25 * sK);
     } else if (firing && !moving) {
       playAraOnce('rifle_fire', 0.05, 1.7, 0.22);
     } else if (moving) {
@@ -1502,19 +1526,80 @@
     } else {
       setAraAction(aiming ? 'rifle_aim' : 'rifle_idle', 0.18, 1);
     }
-    A.mixer.update(dt);
-    // The Ara library has no crouch or slide clips: squash and tilt the whole body instead.
-    if (A.wrap) {
-      var fbX = 0, fbY = 0, fbTw = 0;
-      if (emoteK > 0.003 && emoteId && !A.actions[emoteId]) {   // clip missing in this build: bow / hop / twist the whole figure
-        if (emoteId === 'bow') fbX = -1.0 * Math.min(1, Math.sin(Math.PI * Math.min(1, emoteT / EMOTES.bow.dur)) * 1.4);
-        else if (emoteId === 'cheer') fbY = 0.14 * Math.abs(Math.sin(emoteT * 7.5));
-        else if (emoteId === 'dance_groove') { fbY = 0.06 * Math.abs(Math.sin(emoteT * 6.9)); fbTw = Math.sin(emoteT * 3.45) * 0.45; }
-        else fbY = 0.03 * Math.abs(Math.sin(emoteT * 5));
+    // The mixer skips a property when the clip value did not change since the
+    // last frame. Put the clean clip pose back first, then snapshot it after
+    // the update, so the overlay below adds its offsets once per frame.
+    if (A.bones) {
+      for (var ri = 0; ri < ARA_OVERLAY.length; ri++) {
+        var rb = A.bones[ARA_OVERLAY[ri]], rq = A.baseQ[ARA_OVERLAY[ri]];
+        if (rb && rq) rb.quaternion.copy(rq);
       }
-      A.wrap.scale.y = 1 - 0.26 * stanceK.crouch - 0.38 * stanceK.slide;
-      A.wrap.rotation.x = -0.12 * stanceK.crouch + 0.55 * stanceK.slide + fbX * emoteK;
+    }
+    A.mixer.update(dt);
+    if (A.bones) {
+      for (var si = 0; si < ARA_OVERLAY.length; si++) {
+        var sb = A.bones[ARA_OVERLAY[si]];
+        if (!sb) continue;
+        var sq = A.baseQ[ARA_OVERLAY[si]];
+        if (!sq) { sq = A.baseQ[ARA_OVERLAY[si]] = new THREE.Quaternion(); }
+        sq.copy(sb.quaternion);
+      }
+    }
+    // Emote fallback for clips missing in this build.
+    var fbX = 0, fbY = 0, fbTw = 0;
+    if (emoteK > 0.003 && emoteId && !A.actions[emoteId]) {
+      if (emoteId === 'bow') fbX = -1.0 * Math.min(1, Math.sin(Math.PI * Math.min(1, emoteT / EMOTES.bow.dur)) * 1.4);
+      else if (emoteId === 'cheer') fbY = 0.14 * Math.abs(Math.sin(emoteT * 7.5));
+      else if (emoteId === 'dance_groove') { fbY = 0.06 * Math.abs(Math.sin(emoteT * 6.9)); fbTw = Math.sin(emoteT * 3.45) * 0.45; }
+      else fbY = 0.03 * Math.abs(Math.sin(emoteT * 5));
+    }
+    if (A.wrap) {
+      A.wrap.scale.y = 1;                         // never squash the model
+      A.wrap.rotation.x = fbX * emoteK;
       A.wrap.rotation.y = Math.PI + fbTw * emoteK;
+      A.wrap.position.y = 0;
+    }
+    if (A.bones && (cK + sK + lK) > 0.004) {
+      var p = animPhase, sp = Math.sin(p);
+      var cMove = cK * clamp(runK * 1.5, 0, 1) * (1 - sK);
+      var cSwingL = Math.max(0, Math.sin(p + 1.0));
+      var cSwingR = Math.max(0, Math.sin(p + Math.PI + 1.0));
+      // Crouch: hips flex, knees fold, torso leans forward, head stays level.
+      // Landing: same fold, scaled by fall speed. Slide: hips recline, torso
+      // stays up, lead leg reaches with the heel down, trail leg folds under it.
+      araRot(A, 'Hips', 0.22 * cK + 0.14 * lK - 0.30 * sK, 0, -0.04 * sK);
+      araRot(A, 'Spine', 0.17 * cK + 0.06 * lK + 0.10 * sK, 0, 0);
+      araRot(A, 'Spine1', 0.11 * cK + 0.04 * lK + 0.05 * sK, 0, 0);
+      araRot(A, 'Spine2', 0.07 * cK + 0.02 * lK + 0.03 * sK, 0, 0);
+      araRot(A, 'Neck', -0.10 * cK - 0.04 * lK + 0.04 * sK, 0, 0);
+      araRot(A, 'Head', -0.36 * cK - 0.12 * lK + 0.09 * sK, 0, 0);
+      // Legs. Local X + on UpLeg = hip flexion; local X - on Leg = knee flexion.
+      var gaitL = 0.20 * cMove * sp, gaitR = -0.20 * cMove * sp;
+      var kSwingL = 0.26 * cMove * cSwingL, kSwingR = 0.26 * cMove * cSwingR;
+      // Slide: the reclined hips already swing both legs forward by 0.30 rad.
+      araRot(A, 'LeftUpLeg', 1.24 * cK + 0.64 * lK + 1.12 * sK + gaitL, 0, 0.10 * cK + 0.08 * lK - 0.05 * sK);
+      araRot(A, 'RightUpLeg', 1.24 * cK + 0.64 * lK + 0.78 * sK + gaitR, 0, -(0.10 * cK + 0.08 * lK) + 0.22 * sK);
+      araRot(A, 'LeftLeg', -2.36 * cK - 1.36 * lK - 0.18 * sK - kSwingL, 0, 0);
+      araRot(A, 'RightLeg', -2.36 * cK - 1.36 * lK - 2.63 * sK - kSwingR, 0, 0);
+      araRot(A, 'LeftFoot', 0.90 * cK + 0.60 * lK - 0.89 * sK + (kSwingL - gaitL), 0, 0);
+      araRot(A, 'RightFoot', 0.90 * cK + 0.60 * lK + 1.60 * sK + (kSwingR - gaitR), 0, 0);
+      // Put the lowest foot bone on the floor; a slide uses a low hip height.
+      var airW = groundK * (1 - ew);
+      if (airW > 0.001 && A.wrap) {
+        bodyRoot.updateMatrixWorld(true);
+        var minY = 1e9;
+        for (var fi = 0; fi < ARA_FEET.length; fi++) {
+          var fb = A.bones[ARA_FEET[fi]];
+          if (!fb) continue;
+          fb.getWorldPosition(_araFootV);
+          if (_araFootV.y < minY) minY = _araFootV.y;
+        }
+        var groundCorr = (P.pos.y + 0.068 - minY) * airW;
+        A.wrap.position.y = groundCorr * (1 - sK) - 0.67 * sK * airW + fbY * emoteK;
+      } else {
+        A.wrap.position.y = fbY * emoteK;
+      }
+    } else if (A.wrap) {
       A.wrap.position.y = fbY * emoteK;
     }
     // Hold the game weapon in the Ara right hand and point it with the aim.
@@ -1526,6 +1611,7 @@
       A.pivot.rotation.set(clamp(P.pitch, -1.0, 1.0) * 0.9, 0, 0);
     }
   }
+
   function applyBodyFlinch() {
     if (hitFlinchT > 0) {
       var ft = hitFlinchT / 0.25;
@@ -1641,9 +1727,6 @@
     }
     var faceAim = aiming || firing || cooldown > 0.05 || emoteOn;
     var targetYaw = faceAim ? P.yaw : moveYawSm;
-    // When aiming or firing, turn the torso a little to the right so the rifle
-    // angles toward the crosshair and reads clearly from the over-shoulder camera.
-        // The Ara model turns its whole body to the aim; the old rig added a little extra turn.
     var aimTurn = (araBody || emoteOn) ? 0 : (faceAim ? (aiming ? 0.32 : 0.22) : 0);
 
     bodyRoot.rotation.y = angleLerp(bodyRoot.rotation.y, targetYaw - aimTurn, Math.min(1, dt * 10));
@@ -1651,6 +1734,16 @@
 
     if (throwAnimT > 0) throwAnimT = Math.max(0, throwAnimT - dt);
     if (hitFlinchT > 0) hitFlinchT = Math.max(0, hitFlinchT - dt);
+
+    // ---- shared gait state for the procedural rig and the Ara body overlay
+    var maxSpd = SPEED * charSpeed * boostMult * (P.petSpeed || 1);
+    var runTarget = onGround ? clamp(speedH / (maxSpd * 0.8), 0, 1.15) : 0;
+    runK += (runTarget - runK) * Math.min(1, dt * 9);
+    var strideRate = (1.9 + speedH * 1.25) * (1 - 0.30 * stanceK.crouch);
+    if (onGround && speedH > 0.2) animPhase += dt * strideRate;
+    if (animPhase > 1e4) animPhase -= 1e4;
+    groundK += ((onGround ? 1 : 0) - groundK) * Math.min(1, dt * 14);
+    aimK += ((aiming ? 1 : 0) - aimK) * Math.min(1, dt * 10);
 
     if (araBody) {
       updateAraBody(dt, speedH, aiming, firing, isReloading);
@@ -1660,79 +1753,112 @@
     }
 
     var hip = bodyParts;
-    var maxSpd = SPEED * charSpeed * boostMult * (P.petSpeed || 1);
-
-    // ---- human gait state: stride phase, run amount, ground blend, aim blend
-    var runTarget = onGround ? clamp(speedH / (maxSpd * 0.8), 0, 1.15) : 0;
-    runK += (runTarget - runK) * Math.min(1, dt * 9);
-    if (onGround && speedH > 0.25) animPhase += dt * (1.6 + speedH * 1.55);
-    if (animPhase > 1e4) animPhase -= 1e4;
-    groundK += ((onGround ? 1 : 0) - groundK) * Math.min(1, dt * 14);
-    aimK += ((aiming ? 1 : 0) - aimK) * Math.min(1, dt * 10);
-    var landK = clamp(landDip / 0.14, 0, 1);
     var g = groundK, a = 1 - groundK;
-    var p = animPhase, s = Math.sin(p), cs = Math.cos(p);
-    var stride = runK * (1 - aimK * 0.35) * (1 - stanceK.slide) * (1 - 0.4 * stanceK.crouch);
+    var p = animPhase, sp = Math.sin(p), cs = Math.cos(p);
+    var cK = stanceK.crouch, sK = stanceK.slide, lK = landK, ew = Math.min(1, emoteK);
+    var aimAmt = aimK;
 
-    // ---- legs: thigh swing, knee flex on the recovery, ankle roll, air tuck,
-    // landing crouch. Knee bends backward (negative X) like a real leg.
-    var A = 0.72 * stride;
-    var thighL = s * A, thighR = -s * A;
-    var kL = -(0.10 + 1.25 * stride * Math.max(0, -Math.sin(p - 0.45)));
-    var kR = -(0.10 + 1.25 * stride * Math.max(0, Math.sin(p - 0.45)));
-    thighL += 0.40 * landK; thighR += 0.40 * landK;
-    kL -= 0.85 * landK; kR -= 0.85 * landK;
-    var climb = clamp(P.vel.y / JUMP_V, -1, 1);
-    var airThighL = 0.55 + 0.25 * climb, airThighR = -0.30 - 0.20 * climb;
-    var airKneeL = -0.95 - 0.25 * climb, airKneeR = -0.55;
-    hip.legL.rotation.x = thighL * g + airThighL * a;
-    hip.legR.rotation.x = thighR * g + airThighR * a;
-    hip.shinL.rotation.x = kL * g + airKneeL * a;
-    hip.shinR.rotation.x = kR * g + airKneeR * a;
-    hip.footL.rotation.x = clamp(-kL * 0.35 - thighL * 0.15, -0.3, 0.55) * g + 0.35 * a;
-    hip.footR.rotation.x = clamp(-kR * 0.35 - thighR * 0.15, -0.3, 0.55) * g - 0.25 * a;
-    hip.legL.rotation.z = -0.035; hip.legR.rotation.z = 0.035;
+    // ---- locomotion: thigh swing with a small forward bias, knee folds during
+    // the swing (not at contact), foot rolls heel -> flat -> toe-off.
+    var stride = runK * (1 - aimAmt * 0.35) * (1 - sK) * (1 - 0.55 * cK);
+    var A = 0.66 * stride;
+    var thighL_g = 0.10 * stride + sp * A;
+    var thighR_g = 0.10 * stride - sp * A;
+    var swingL = Math.pow(Math.max(0, Math.sin(p + 1.22)), 2);
+    var swingR = Math.pow(Math.max(0, Math.sin(p + Math.PI + 1.22)), 2);
+    var kneeL_g = 0.08 + 0.16 * stride + 1.45 * stride * swingL;   // flex magnitude
+    var kneeR_g = 0.08 + 0.16 * stride + 1.45 * stride * swingR;
+    var pitchFL = stride * (0.26 * sp - 0.30 * Math.max(0, -sp));  // world foot pitch
+    var pitchFR = stride * (-0.26 * sp - 0.30 * Math.max(0, sp));
+    var footL_g = pitchFL - (thighL_g - kneeL_g);
+    var footR_g = pitchFR - (thighR_g - kneeR_g);
 
-    // ---- pelvis: double bounce, weight shift over the stance leg, hip twist
+    // ---- jump / fall: no anticipation lag. Take-off stretches the legs and
+    // points the toes; a moving jump drives one knee up and trails the other leg;
+    // the legs tuck at the apex, then reach down with the toes up for landing.
+    var jt = onGround ? 0 : Math.min(1, airT / 0.74);
+    var tuck = Math.sin(jt * Math.PI);
+    var riseW = clamp(P.vel.y / JUMP_V, 0, 1);
+    var fallW = clamp(-P.vel.y / JUMP_V, 0, 1);
+    var runJump = clamp(speedH / (maxSpd * 0.55), 0, 1);
+    var airThighL = 0.05 + 0.50 * tuck + 0.22 * fallW + runJump * (0.28 * riseW + 0.30 * tuck);
+    var airThighR = 0.05 + 0.42 * tuck + 0.20 * fallW + runJump * (-0.42 * riseW + 0.12 * fallW);
+    var airKneeL = 0.08 + 0.90 * tuck + 0.28 * fallW + runJump * (0.25 * riseW + 0.20 * tuck);
+    var airKneeR = 0.08 + 0.70 * tuck + 0.28 * fallW + runJump * (0.60 * riseW + 0.15 * tuck);
+    var airPitch = -0.45 * riseW - 0.05 * tuck + 0.28 * fallW;
+    var airFootL = airPitch - (airThighL - airKneeL);
+    var airFootR = airPitch - 0.10 * runJump * riseW - (airThighR - airKneeR);
+
+    // ---- blend ground gait and air pose
+    var thighL = thighL_g * g + airThighL * a;
+    var thighR = thighR_g * g + airThighR * a;
+    var kneeL = kneeL_g * g + airKneeL * a;
+    var kneeR = kneeR_g * g + airKneeR * a;
+    var footL = footL_g * g + airFootL * a;
+    var footR = footR_g * g + airFootR * a;
+
+    // ---- crouch: hips sink, knees fold deep, torso leans forward, feet stay flat.
+    // Crouch walk takes short low steps. Landing absorbs with the same leg fold,
+    // scaled by the fall speed. Slide: lead leg reaches (heel down), trail leg
+    // folds under it, hips recline and the torso stays up to keep the target in view.
+    var cMove = cK * clamp(runK * 1.5, 0, 1) * (1 - sK);
+    var cSwingL = Math.max(0, Math.sin(p + 1.0));
+    var cSwingR = Math.max(0, Math.sin(p + Math.PI + 1.0));
+    thighL += 1.24 * cK + 0.64 * lK + 1.16 * sK + 0.22 * cMove * sp;
+    thighR += 1.24 * cK + 0.64 * lK + 0.82 * sK - 0.22 * cMove * sp;
+    kneeL += 2.36 * cK + 1.42 * lK + 0.18 * sK + 0.24 * cMove * cSwingL;
+    kneeR += 2.36 * cK + 1.42 * lK + 2.63 * sK + 0.24 * cMove * cSwingR;
+    footL += 1.10 * cK + 0.78 * lK - 0.89 * sK + 0.22 * cMove * (cSwingL - sp);
+    footR += 1.10 * cK + 0.78 * lK + 1.60 * sK + 0.22 * cMove * (cSwingR + sp);
+
+    hip.legL.rotation.x = thighL;
+    hip.legR.rotation.x = thighR;
+    hip.shinL.rotation.x = -kneeL;
+    hip.shinR.rotation.x = -kneeR;
+    hip.footL.rotation.x = footL;
+    hip.footR.rotation.x = footR;
+    hip.legL.rotation.z = -0.035 - 0.10 * cK - 0.08 * lK + 0.03 * sK;
+    hip.legR.rotation.z = 0.035 + 0.10 * cK + 0.08 * lK - 0.22 * sK;
+
+    // ---- pelvis: bounce (low at mid-stance, high in flight), weight shift,
+    // hip twist, crouch lean, landing fold and slide recline.
     var breathe = Math.sin(T * 1.7) * 0.004;
-    hip.hips.position.y = 0.94 - 0.030 * stride * Math.cos(p * 2) * g + breathe - 0.085 * landK;
-    hip.hips.position.x = 0.030 * stride * cs * g;
-    hip.hips.rotation.y = -0.11 * stride * s * g;
-    hip.hips.rotation.z = 0.045 * stride * s * g + Math.sin(T * 0.8) * 0.012 * (1 - clamp(runK, 0, 1));
-    hip.hips.rotation.x = 0.04 * stride * g;
+    var cs2 = Math.cos(p * 2);
+    hip.hips.position.set(
+      0.032 * stride * cs * g + 0.02 * cMove * cs,
+      0.94 - 0.036 * stride * cs2 * g + breathe,
+      0.06 * cK - 0.02 * sK
+    );
+    hip.hips.rotation.x = 0.04 * stride * g - 0.10 * cK - 0.08 * lK + 0.26 * sK;
+    hip.hips.rotation.y = -0.11 * stride * sp * g * (1 - 0.4 * sK);
+    hip.hips.rotation.z = 0.045 * stride * sp * g + Math.sin(T * 0.8) * 0.012 * (1 - clamp(runK, 0, 1)) + 0.03 * sK;
 
-    // ---- torso: forward lean, counter-twist against the hips, breathing
-    var lean = 0.10 * stride * g + 0.22 * landK - clamp(P.pitch, -0.5, 0.5) * 0.12 + 0.04;
+    // ---- torso: forward lean in run, crouch and landing; slide keeps it up;
+    // lean into a strafe; counter-twist against the hips.
+    var latV = P.vel.x * Math.cos(P.yaw) - P.vel.z * Math.sin(P.yaw);
+    var strafeK = clamp(latV / maxSpd, -1.2, 1.2) * (0.35 + 0.65 * clamp(runK, 0, 1)) * g;
+    var lean = 0.09 * stride * g + 0.28 * cK + 0.24 * lK + 0.16 * sK
+             - clamp(P.pitch, -0.5, 0.5) * 0.12 + 0.04;
     hip.torso.rotation.x = -lean;
-    hip.torso.rotation.y = 0.16 * stride * s * g * (1 - aimK * 0.5);
-    hip.torso.rotation.z = -0.035 * stride * s * g + Math.sin(T * 1.7) * 0.006;
+    hip.torso.rotation.y = 0.17 * stride * sp * g * (1 - aimAmt * 0.5) - 0.05 * sK;
+    hip.torso.rotation.z = -0.035 * stride * sp * g - 0.07 * strafeK;
     hip.torso.position.y = 0.05 + Math.sin(T * 1.7) * 0.004;
 
-    // ---- head: keeps the eyes on the aim pitch and stays steady over the gait
-    if (hip.head) {
-      hip.head.rotation.x = clamp(P.pitch * 0.5, -0.45, 0.55) + lean * 0.8;
-      hip.head.rotation.y = -hip.torso.rotation.y * 0.7;
-      hip.head.rotation.z = 0;
+    // ---- neck and head: counter the torso so the head stays level and the eyes
+    // stay on the aim pitch (also in deep crouch, slide and landing).
+    var torsoWorldX = hip.hips.rotation.x + hip.torso.rotation.x;
+    if (hip.neck) {
+      hip.neck.rotation.x = -torsoWorldX * 0.30;
+      hip.neck.rotation.y = -hip.torso.rotation.y * 0.35;
+      hip.neck.rotation.z = -hip.torso.rotation.z * 0.30;
     }
-
-    // ---- stance: crouch sinks the pelvis and folds the knees (soles stay flat);
-    // slide throws the lead leg out, tucks the other and leans the whole body back.
-    var cK = stanceK.crouch, sK = stanceK.slide;
-    if (cK > 0.002 || sK > 0.002) {
-      hip.hips.position.y -= 0.36 * cK + 0.62 * sK;
-      hip.hips.rotation.x += 0.42 * sK;
-      hip.legL.rotation.x += 0.9 * cK + 0.85 * sK;
-      hip.legR.rotation.x += 0.9 * cK + 0.1 * sK;
-      hip.shinL.rotation.x += -1.8 * cK - 0.1 * sK;
-      hip.shinR.rotation.x += -1.8 * cK - 1.9 * sK;
-      hip.footL.rotation.x += 0.9 * cK + 0.2 * sK;
-      hip.footR.rotation.x += 0.9 * cK + 0.4 * sK;
-      hip.torso.rotation.x -= 0.2 * cK;
-      if (hip.head) hip.head.rotation.x += 0.15 * cK - 0.35 * sK;
+    if (hip.head) {
+      hip.head.rotation.x = clamp(P.pitch * 0.55, -0.5, 0.6) - torsoWorldX * 0.55;
+      hip.head.rotation.y = -hip.torso.rotation.y * 0.45;
+      hip.head.rotation.z = -hip.torso.rotation.z * 0.45;
     }
 
     // ---- emote: body offsets (the arms are blended below)
-    var ew = Math.min(1, emoteK);
     if (ew > 0.003 && emoteId) {
       emotePose(emoteId, emoteT);
       hip.hips.position.y += EP.hipY * ew; hip.hips.rotation.z += EP.hipRz * ew;
@@ -1744,12 +1870,13 @@
 
     // ---- arms: two-handed rifle hold with a small gait sway. Positive X
     // raises the arm forward (-Z is the model's front); Z pulls the hands in.
-    var aimAmt = aimK;
+    // Crouch tucks the rifle close; slide keeps the rifle up in the right hand
+    // while the left arm swings out for balance.
     var armSwing = Math.sin(p + Math.PI) * 0.05 * stride * (1 - aimAmt);
-    var tShoulderR = (0.55 + 0.15 * aimAmt) + armSwing;
-    var tShoulderL = (0.60 + 0.15 * aimAmt) - armSwing;
-    var tShoulderRZ = -(0.25 + 0.06 * aimAmt);
-    var tShoulderLZ = (0.75 + 0.06 * aimAmt);
+    var tShoulderR = (0.55 + 0.15 * aimAmt) + armSwing + 0.08 * cK + 0.22 * sK - 0.07 * lK;
+    var tShoulderL = (0.60 + 0.15 * aimAmt) - armSwing + 0.08 * cK + 0.06 * sK - 0.07 * lK;
+    var tShoulderRZ = -(0.25 + 0.06 * aimAmt) - 0.14 * sK;
+    var tShoulderLZ = (0.75 + 0.06 * aimAmt) - 0.05 * cK - 1.45 * sK;
     if (throwAnimT > 0) {
       var q = 1 - throwAnimT / 0.45;
       tShoulderR = -0.6 + Math.sin(q * Math.PI) * 2.8;
@@ -1763,20 +1890,38 @@
     hip.armL.rotation.x += (tShoulderL - hip.armL.rotation.x) * armK;
     hip.armR.rotation.z += (tShoulderRZ - hip.armR.rotation.z) * armK;
     hip.armL.rotation.z += (tShoulderLZ - hip.armL.rotation.z) * armK;
-    hip.elbowR.rotation.x = (0.95 + 0.15 * aimAmt) + (isReloading ? 0.5 : 0);
-    hip.elbowL.rotation.x = (1.05 + 0.15 * aimAmt) + (isReloading ? Math.sin(reloadAnim * Math.PI) * 0.6 : 0);
+    hip.elbowR.rotation.x = (0.95 + 0.15 * aimAmt + 0.12 * cK + 0.30 * sK + 0.18 * lK) + (isReloading ? 0.5 : 0);
+    hip.elbowL.rotation.x = (1.05 + 0.15 * aimAmt + 0.12 * cK - 0.65 * sK + 0.18 * lK) + (isReloading ? Math.sin(reloadAnim * Math.PI) * 0.6 : 0);
     if (ew > 0.003 && emoteId) {
       hip.elbowR.rotation.x += (EP.eR - hip.elbowR.rotation.x) * ew;
       hip.elbowL.rotation.x += (EP.eL - hip.elbowL.rotation.x) * ew;
     }
-    // Keep the rifle level: cancel the arm and torso pitch on the gun group,
+    // Keep the rifle level: cancel the body and arm pitch on the gun group,
     // then let it follow the camera pitch a little so it points at the aim.
-    var gunPitch = -(hip.armR.rotation.x + hip.elbowR.rotation.x + hip.torso.rotation.x) + clamp(P.pitch, -0.6, 0.6) * 0.55;
+    var gunPitch = -(hip.hips.rotation.x + hip.torso.rotation.x + hip.armR.rotation.x + hip.elbowR.rotation.x) + clamp(P.pitch, -0.6, 0.6) * 0.55;
     for (var wg = 0; wg < worldGuns.length; wg++) {
       worldGuns[wg].rotation.x = gunPitch;
     }
 
     applyBodyFlinch();
+
+    // ---- keep the boots on the floor: sample the boot soles and lower the
+    // body so the lowest sole touches the deck. The slide uses its own low hip
+    // height instead so the lead heel and trail knee sit near the ground.
+    if (groundK > 0.001 && emoteK < 0.99) {
+      bodyRoot.updateMatrixWorld(true);
+      var minSole = 1e9;
+      for (var fi = 0; fi < 2; fi++) {
+        var foot = fi ? hip.footR : hip.footL;
+        for (var pi = 0; pi < 3; pi++) {
+          _soleV.set(0, -0.049, _SOLE_Z[pi]).applyMatrix4(foot.matrixWorld);
+          if (_soleV.y < minSole) minSole = _soleV.y;
+        }
+      }
+      var gW = groundK * (1 - ew);
+      var groundCorr = (P.pos.y - minSole) * gW;
+      hip.hips.position.y += groundCorr * (1 - sK) - 0.64 * sK * gW;
+    }
     bodyRoot.updateMatrixWorld(true);
   }
 
@@ -2248,6 +2393,7 @@
     cooldown = 0; bloom = 0; reloading = false; reloadTimer = 0; autoReload = false;
     jumpBuf = 0; landDip = 0; bobPhase = 0; bobAmp = 0; roll = 0;
     animPhase = 0; runK = 0; groundK = 1; aimK = 0;
+    airT = 0; landAmp = 0; landT = 0; landK = 0;
     recoilP = recoilY = kickZ = kickRot = shake = 0;
     swayX = swayY = swayRY = swayRX = 0;
     swapping = true; swapT = 0.5; swapSwitched = true; swapTarget = 0; // raise on spawn
@@ -2440,11 +2586,11 @@
     curH = tgt;
     var ducked = curH < HEIGHT - 0.01;
     var eyeT = curH >= HEIGHT - 0.01 ? EYE : (curH >= H_C - 0.01 ? EYE_C : EYE_S);
-    eyeNow += clamp(eyeT - eyeNow, -dt * 9, dt * 6);
+    eyeNow += (eyeT - eyeNow) * Math.min(1, dt * (eyeT < eyeNow ? 16 : 10));
     stanceMul = (!sliding && ducked) ? CROUCH_SPEED : 1;
     P.height = curH; P.crouched = ducked && !sliding; P.sliding = sliding;
-    stanceK.crouch += ((P.crouched ? 1 : 0) - stanceK.crouch) * Math.min(1, dt * 10);
-    stanceK.slide += ((sliding ? 1 : 0) - stanceK.slide) * Math.min(1, dt * 12);
+    stanceK.crouch += ((P.crouched ? 1 : 0) - stanceK.crouch) * Math.min(1, dt * 12);
+    stanceK.slide += ((sliding ? 1 : 0) - stanceK.slide) * Math.min(1, dt * 16);
     var st = sliding ? 'slide' : (P.crouched ? 'crouch' : 'stand');
     if (st !== lastStance) { lastStance = st; emit('stance', st); }
   }
@@ -2469,6 +2615,14 @@
       emit('slidehit', e.kind || '');
     }
   }
+  P.animState = function () {
+    return {
+      airT: airT, landK: landK, landAmp: landAmp, landT: landT, runK: runK, groundK: groundK, aimK: aimK,
+      animPhase: animPhase, stanceCrouch: stanceK.crouch, stanceSlide: stanceK.slide, eyeNow: eyeNow,
+      landDip: landDip, slideRoll: slideRoll, ara: !!araBody, araClip: araBody ? araBody.current : '',
+      araWrapY: araBody && araBody.wrap ? araBody.wrap.position.y : 0, araScaleY: araBody && araBody.wrap ? araBody.wrap.scale.y : 0
+    };
+  };
   // ---- emote helpers
   P.EMOTE_IDS = EMOTE_IDS;
   P.emote = function (id) {
@@ -2873,10 +3027,17 @@
     physics(dt, wishX, wishZ, ml);
     P.onGround = onGround;
     stanceAfter(dt, onGround && !wasGround);
-    if (onGround && !wasGround && landImpact < -5) {
-      landDip = Math.min(0.14, -landImpact * 0.007);
+    if (onGround) airT = 0; else airT += dt;
+    if (onGround && !wasGround) {
+      // Landing absorption scales with the fall speed. The knees fold at once
+      // (landK starts at landAmp) and the pose eases back to standing in 0.26 s.
+      landAmp = clamp((-landImpact - 1.5) / 11, 0, 1);
+      landT = 0.26;
+      if (landAmp > 0.12) landDip = Math.max(landDip, 0.03 + 0.14 * landAmp);
     }
-    landDip = Math.max(0, landDip - dt * 0.7 - landDip * dt * 8);
+    if (landT > 0) landT = Math.max(0, landT - dt);
+    landK = landT > 0 ? landAmp * Math.pow(landT / 0.26, 1.35) : 0;
+    landDip = Math.max(0, landDip - dt * 0.75 - landDip * dt * 8);
 
     var speed = Math.sqrt(P.vel.x * P.vel.x + P.vel.z * P.vel.z);
     var targetAmp = (onGround && !sliding) ? Math.min(1, speed / (SPEED * charSpeed * boostMult * (P.petSpeed || 1))) : 0;
@@ -2989,12 +3150,14 @@
     var by = BASE_Y + (w.adsY - BASE_Y) * adsK;
     var bz = BASE_Z + (w.adsZ - BASE_Z) * adsK;
     var gx = bx + Math.cos(bobPhase) * 0.012 * bobAmp * bobScale + swayX * swayMul;
+    var cK = stanceK.crouch, sK = stanceK.slide;
     var gy = by + Math.abs(Math.sin(bobPhase)) * 0.014 * bobAmp * bobScale - 0.007 * bobAmp * bobScale + swayY * swayMul
-             - low * 0.38 - reloadAnim * 0.06 - landDip * 0.6 + breathe * 1.5 - slideRoll * 1.4;
-    var gz = bz + kickZ + wallPush * (1 - adsK * 0.6);
-    var grx = kickRot - low * 0.75 - reloadAnim * 0.3 + swayRX * swayMul - wallPush * 0.5;
+             - low * 0.38 - reloadAnim * 0.06 - landDip * 0.75 + breathe * 1.5 - slideRoll * 1.4
+             - 0.024 * cK - 0.055 * sK + 0.018 * landK;
+    var gz = bz + kickZ + wallPush * (1 - adsK * 0.6) + 0.03 * sK;
+    var grx = kickRot - low * 0.75 - reloadAnim * 0.3 + swayRX * swayMul - wallPush * 0.5 - 0.03 * cK + 0.05 * sK;
     var gry = swayRY * swayMul + reloadAnim * 0.12 + wallPush * 0.5;
-    var grz = -reloadAnim * 0.28 + low * 0.2 - swayX * 1.5 * swayMul - slideRoll * 2.6;
+    var grz = -reloadAnim * 0.28 + low * 0.2 - swayX * 1.5 * swayMul - slideRoll * 2.6 - 0.05 * cK - 0.10 * sK;
 
     var model = models[cur];
     pumpClock += dt;
