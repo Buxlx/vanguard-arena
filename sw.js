@@ -1,5 +1,5 @@
 /* Vanguard Arena service worker: precaches the whole game so it runs offline. */
-var CACHE = 'va-cache-v11';
+var CACHE = 'va-cache-v12';
 var FILES = [
   './fonts/bungee-latin-400-normal.woff2',
   './fonts/fonts.css',

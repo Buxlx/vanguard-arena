@@ -130,7 +130,7 @@
     '.va-pause{position:absolute;z-index:3;pointer-events:auto;left:calc(var(--sl) + 14px);top:calc(var(--st) + 8px);width:clamp(40px,8vmin,52px);height:clamp(40px,8vmin,52px);border-radius:50%;border:3px solid var(--navy);background:linear-gradient(180deg,#cdb8ff,var(--violet));box-shadow:0 0 0 2px rgba(255,255,255,.85),0 4px 0 rgba(0,0,0,.4);display:none;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:0;touch-action:manipulation}',
     '#ui.playing .va-pause{display:flex}.va-pause b{display:block;width:6px;height:40%;background:var(--navy);border-radius:2px}',
     '.va-pause:active{transform:translateY(3px)}',
-    '.va-viewchip{position:absolute;z-index:3;pointer-events:auto;left:calc(var(--sl) + 14px);top:calc(var(--st) + 68px);min-width:clamp(40px,8vmin,52px);height:30px;padding:0 10px;border-radius:999px;border:3px solid var(--navy);background:linear-gradient(180deg,#9ff5ec,var(--teal));color:var(--navy);font-family:var(--disp);font-size:13px;line-height:1;box-shadow:0 0 0 2px rgba(255,255,255,.85),0 3px 0 rgba(0,0,0,.4);display:none;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;opacity:var(--to);transform:scale(var(--ts));transform-origin:top left}',
+    '.va-viewchip{position:absolute;z-index:4;pointer-events:auto;left:calc(var(--sl) + 14px);top:calc(var(--st) + 68px);min-width:clamp(40px,8vmin,52px);height:30px;padding:0 10px;border-radius:999px;border:3px solid var(--navy);background:linear-gradient(180deg,#9ff5ec,var(--teal));color:var(--navy);font-family:var(--disp);font-size:13px;line-height:1;box-shadow:0 0 0 2px rgba(255,255,255,.85),0 3px 0 rgba(0,0,0,.4);display:none;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;opacity:var(--to);transform:scale(var(--ts));transform-origin:top left}',
     '#ui.playing .va-viewchip{display:flex}.va-viewchip:active{transform:scale(var(--ts)) translateY(3px)}',
     '.va-top{padding-left:calc(var(--sl) + 14px + clamp(40px,8vmin,52px) + 8px)}',
     '.va-btn.sm{font-size:clamp(15px,3.6vmin,22px);padding:.5em 1.1em;border-radius:14px;box-shadow:0 0 0 3px #fff,0 6px 0 var(--sh,#c98f00),0 10px 18px rgba(0,0,0,.4)}',
@@ -196,7 +196,8 @@
     '.va-ws .ab{display:none}',
     '.va-ws.on{background:linear-gradient(180deg,#ffe680,var(--sun));color:var(--navy);box-shadow:0 0 0 2px #fff,0 0 14px rgba(255,210,63,.7);opacity:1;transform:translateY(-4px)}',
     '.va-ws.on b{color:var(--coral)}',
-    'body.va-touch .va-wbar{bottom:auto;top:calc(var(--st) + 52px);width:min(66vw,300px);pointer-events:auto}',
+    'body.va-touch .va-wbar{bottom:auto;top:calc(var(--st) + 52px);width:min(66vw,300px);pointer-events:auto;z-index:3}',
+    'body.va-touch .va-ammo{z-index:3;pointer-events:none}',
     'body.va-touch .va-ws .fu{display:none}body.va-touch .va-ws .ab{display:block}',
     '.va-gr{display:flex;gap:5px;justify-content:flex-end;margin-top:4px}',
     'body.va-touch .va-gr{pointer-events:auto}',
@@ -1159,6 +1160,7 @@
   }
   function clearHudFx() {
     dmgTimer = 0; vignetteAlpha = 0;
+    els.crouchBtns.forEach(function (b) { b.classList.remove('on'); });
     els.arrow.classList.remove('on');
     els.vig.classList.remove('low');
     els.vig.style.opacity = 0;
@@ -1180,45 +1182,78 @@
     VA.input.lookDX += dx * LOOK_GAIN;
     VA.input.lookDY += dy * LOOK_GAIN;
   }
-  // Touch button. A touch that starts here keeps its press AND drives look deltas (Fortnite/CODM style),
-  // even after the finger leaves the button's rectangle.
+  // Touch button. A press keeps its touch/pointer AND drives look deltas (Fortnite/CODM style),
+  // even after the finger leaves the button. Fingers use Touch Events (reliable coordinates on
+  // every mobile browser); mouse and pen use Pointer Events so touch-screen laptops work too.
   function touchButton(parent, cls, label, onDown, onUp, noLook) {
     var b = el('div', 'va-tb ' + cls, parent, label);
-    var id = null, px = 0, py = 0;
-    function find(list) {
+    var active = false, tid = null, pid = null, px = 0, py = 0;
+    function find(list, id) {
       for (var i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i];
       return null;
     }
     function release() {
-      if (id === null) return;
-      id = null; b.classList.remove('press');
+      if (!active) return;
+      active = false; tid = null; pid = null; b.classList.remove('press');
       if (onUp) onUp();
     }
+    function lookMove(x, y) {
+      if (noLook) return;
+      var dx = x - px, dy = y - py;
+      if (dx * dx + dy * dy < 4) return; // ignore jitter under 2 px
+      addLook(dx, dy);
+      px = x; py = y;
+    }
+    // fingers
     b.addEventListener('touchstart', function (e) {
+      if (active) return;
       e.preventDefault(); e.stopPropagation();
-      if (id !== null) return;
       var t = e.changedTouches[0];
-      id = t.identifier; px = t.clientX; py = t.clientY;
+      active = true; tid = t.identifier; px = t.clientX; py = t.clientY;
       b.classList.add('press');
       onDown();
     }, { passive: false });
     b.addEventListener('touchmove', function (e) {
-      e.preventDefault(); e.stopPropagation();
-      if (id === null || noLook) return;
-      var t = find(e.changedTouches);
+      if (!active || tid === null) return;
+      var t = find(e.changedTouches, tid);
       if (!t) return;
-      var dx = t.clientX - px, dy = t.clientY - py;
-      if (dx * dx + dy * dy < 4) return; // ignore jitter under 2 px
-      addLook(dx, dy);
-      px = t.clientX; py = t.clientY;
+      e.preventDefault(); e.stopPropagation();
+      lookMove(t.clientX, t.clientY);
     }, { passive: false });
-    function end(e) {
-      if (id === null || !find(e.changedTouches)) return;
+    function touchEnd(e) {
+      if (!active || tid === null || !find(e.changedTouches, tid)) return;
       e.preventDefault(); e.stopPropagation();
       release();
     }
-    b.addEventListener('touchend', end, { passive: false });
-    b.addEventListener('touchcancel', end, { passive: false });
+    b.addEventListener('touchend', touchEnd, { passive: false });
+    b.addEventListener('touchcancel', touchEnd, { passive: false });
+    // mouse and pen
+    b.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'touch') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (active) return;
+      e.preventDefault(); e.stopPropagation();
+      active = true; pid = e.pointerId; px = e.clientX; py = e.clientY;
+      try { b.setPointerCapture(pid); } catch (err) { /* ignore */ }
+      b.classList.add('press');
+      onDown();
+    });
+    b.addEventListener('pointermove', function (e) {
+      if (pid === null || e.pointerId !== pid) return;
+      e.preventDefault(); e.stopPropagation();
+      lookMove(e.clientX, e.clientY);
+    });
+    function pointerEnd(e) {
+      if (pid === null || e.pointerId !== pid) return;
+      e.preventDefault(); e.stopPropagation();
+      try { b.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      release();
+    }
+    b.addEventListener('pointerup', pointerEnd);
+    b.addEventListener('pointercancel', pointerEnd);
+    b.addEventListener('lostpointercapture', function (e) { if (pid !== null && e.pointerId === pid) release(); });
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    b.addEventListener('dragstart', function (e) { e.preventDefault(); });
     releasers.push(release);
     return b;
   }
@@ -1268,40 +1303,35 @@
     var stick = el('div', 'va-stick', layer);
     var knob = el('i', '', stick);
     el('div', 'va-hintL', layer, '');
-    var sId = null, sx = 0, sy = 0;
-    var lId = null, lx = 0, ly = 0;
+    var sTid = null, sPid = null, sx = 0, sy = 0;
+    var lTid = null, lPid = null, lx = 0, ly = 0;
 
     function findTouch(list, id) {
       for (var i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i];
       return null;
     }
     function stickEnd() {
-      sId = null; stick.classList.remove('on');
+      if (sPid !== null) { try { zl.releasePointerCapture(sPid); } catch (err) { /* ignore */ } }
+      sPid = null; sTid = null; stick.classList.remove('on');
       VA.input.moveX = 0; VA.input.moveY = 0;
       knob.style.transform = '';
     }
-    zl.addEventListener('touchstart', function (e) {
-      e.preventDefault();
-      if (sId !== null) return;
-      var t = e.changedTouches[0];
-      sId = t.identifier; sx = t.clientX; sy = t.clientY;
+    function stickStart(x, y) {
+      sx = x; sy = y;
       stick.style.left = sx + 'px'; stick.style.top = sy + 'px';
       stick.classList.add('on');
       knob.style.transform = '';
-    }, { passive: false });
-    zl.addEventListener('touchmove', function (e) {
-      e.preventDefault();
+    }
+    function stickMove(x, y) {
       var R = stickR;
-      var t = findTouch(e.changedTouches, sId);
-      if (!t) return;
-      var dx = t.clientX - sx, dy = t.clientY - sy;
+      var dx = x - sx, dy = y - sy;
       var d = Math.sqrt(dx * dx + dy * dy);
       if (d > R) {
         // floating: drag the base along so the stick follows the thumb
         var k = (d - R) / d;
         sx += dx * k; sy += dy * k;
         stick.style.left = sx + 'px'; stick.style.top = sy + 'px';
-        dx = t.clientX - sx; dy = t.clientY - sy; d = Math.sqrt(dx * dx + dy * dy) || 1;
+        dx = x - sx; dy = y - sy; d = Math.sqrt(dx * dx + dy * dy) || 1;
       }
       var nx = dx / R, ny = dy / R;
       var m = Math.sqrt(nx * nx + ny * ny);
@@ -1311,26 +1341,94 @@
       VA.input.moveX = nx;
       VA.input.moveY = -ny;
       knob.style.transform = 'translate(' + (nx * R * 0.8) + 'px,' + (ny * R * 0.8) + 'px)';
-    }, { passive: false });
-    zl.addEventListener('touchend', function (e) { e.preventDefault(); if (findTouch(e.changedTouches, sId)) stickEnd(); }, { passive: false });
-    zl.addEventListener('touchcancel', function (e) { if (findTouch(e.changedTouches, sId)) stickEnd(); }, { passive: false });
-
-    zr.addEventListener('touchstart', function (e) {
-      e.preventDefault();
-      if (lId !== null) return;
+    }
+    // left zone = movement stick (fingers via Touch Events, pen via Pointer Events; mouse keeps aim + fire)
+    zl.addEventListener('touchstart', function (e) {
+      e.preventDefault(); e.stopPropagation();
       var t = e.changedTouches[0];
-      lId = t.identifier; lx = t.clientX; ly = t.clientY;
+      if (!t || sTid !== null || sPid !== null) return;
+      sTid = t.identifier; stickStart(t.clientX, t.clientY);
+    }, { passive: false });
+    zl.addEventListener('touchmove', function (e) {
+      if (sTid === null) return;
+      var t = findTouch(e.changedTouches, sTid);
+      if (!t) return;
+      e.preventDefault(); e.stopPropagation();
+      stickMove(t.clientX, t.clientY);
+    }, { passive: false });
+    function stickTouchEnd(e) {
+      if (sTid === null || !findTouch(e.changedTouches, sTid)) return;
+      e.preventDefault(); e.stopPropagation();
+      stickEnd();
+    }
+    zl.addEventListener('touchend', stickTouchEnd, { passive: false });
+    zl.addEventListener('touchcancel', stickTouchEnd, { passive: false });
+    zl.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'pen') return;
+      e.preventDefault(); e.stopPropagation();
+      if (sPid !== null || sTid !== null) return;
+      sPid = e.pointerId;
+      try { zl.setPointerCapture(sPid); } catch (err) { /* ignore */ }
+      stickStart(e.clientX, e.clientY);
+    });
+    zl.addEventListener('pointermove', function (e) {
+      if (sPid === null || e.pointerId !== sPid) return;
+      e.preventDefault(); e.stopPropagation();
+      stickMove(e.clientX, e.clientY);
+    });
+    function stickPointerEnd(e) {
+      if (sPid === null || e.pointerId !== sPid) return;
+      e.preventDefault(); e.stopPropagation();
+      stickEnd();
+    }
+    zl.addEventListener('pointerup', stickPointerEnd);
+    zl.addEventListener('pointercancel', stickPointerEnd);
+    zl.addEventListener('lostpointercapture', function (e) { if (sPid !== null && e.pointerId === sPid) stickEnd(); });
+
+    // right zone = look drag (fingers via Touch Events, pen via Pointer Events; mouse keeps aim + fire)
+    zr.addEventListener('touchstart', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var t = e.changedTouches[0];
+      if (!t || lTid !== null || lPid !== null) return;
+      lTid = t.identifier; lx = t.clientX; ly = t.clientY;
     }, { passive: false });
     zr.addEventListener('touchmove', function (e) {
-      e.preventDefault();
-      var t = findTouch(e.changedTouches, lId);
+      if (lTid === null) return;
+      var t = findTouch(e.changedTouches, lTid);
       if (!t) return;
+      e.preventDefault(); e.stopPropagation();
       addLook(t.clientX - lx, t.clientY - ly);
       lx = t.clientX; ly = t.clientY;
     }, { passive: false });
-    function lookEnd(e) { if (findTouch(e.changedTouches, lId)) lId = null; }
-    zr.addEventListener('touchend', function (e) { e.preventDefault(); lookEnd(e); }, { passive: false });
-    zr.addEventListener('touchcancel', lookEnd, { passive: false });
+    function lookTouchEnd(e) {
+      if (lTid === null || !findTouch(e.changedTouches, lTid)) return;
+      e.preventDefault(); e.stopPropagation();
+      lTid = null;
+    }
+    zr.addEventListener('touchend', lookTouchEnd, { passive: false });
+    zr.addEventListener('touchcancel', lookTouchEnd, { passive: false });
+    zr.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'pen') return;
+      e.preventDefault(); e.stopPropagation();
+      if (lPid !== null || lTid !== null) return;
+      lPid = e.pointerId; lx = e.clientX; ly = e.clientY;
+      try { zr.setPointerCapture(lPid); } catch (err) { /* ignore */ }
+    });
+    zr.addEventListener('pointermove', function (e) {
+      if (lPid === null || e.pointerId !== lPid) return;
+      e.preventDefault(); e.stopPropagation();
+      addLook(e.clientX - lx, e.clientY - ly);
+      lx = e.clientX; ly = e.clientY;
+    });
+    function lookPointerEnd(e) {
+      if (lPid === null || e.pointerId !== lPid) return;
+      e.preventDefault(); e.stopPropagation();
+      try { zr.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      lPid = null;
+    }
+    zr.addEventListener('pointerup', lookPointerEnd);
+    zr.addEventListener('pointercancel', lookPointerEnd);
+    zr.addEventListener('lostpointercapture', function (e) { if (lPid !== null && e.pointerId === lPid) lPid = null; });
 
     // buttons sit above the look zone; each tracks its own touch identifier
     touchButton(layer, 'va-fire', 'FIRE', function () { VA.input.fire = true; }, function () { VA.input.fire = false; });
@@ -1352,7 +1450,9 @@
     });
     els.grenCount = els.grenBtn.querySelector('em');
     UI._releaseTouch = function () {
-      stickEnd(); lId = null;
+      stickEnd();
+      if (lPid !== null) { try { zr.releasePointerCapture(lPid); } catch (err) { /* ignore */ } }
+      lPid = null; lTid = null;
       releasingAll = true;
       for (var i = 0; i < releasers.length; i++) releasers[i]();
       releasingAll = false;
@@ -1369,7 +1469,10 @@
   function hidePanels() { showPanel(''); }
   function resetInput() {
     var i = VA.input;
-    i.moveX = 0; i.moveY = 0; i.fire = false; i.aim = false; i.crouch = false;
+    i.moveX = 0; i.moveY = 0; i.lookDX = 0; i.lookDY = 0;
+    i.fire = false; i.aim = false; i.crouch = false; i.crouchEdge = false; i.crouchTap = false;
+    i.jump = false; i.reload = false; i.switchWeapon = false; i.grenade = false; i.grenadeSwitch = false;
+    i.weaponSlot = -1; i.viewToggle = false;
     keys = {};
     if (UI._releaseTouch) UI._releaseTouch();
   }
