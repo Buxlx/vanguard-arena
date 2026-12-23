@@ -32,7 +32,11 @@
     broil: { hp: 1200, speed: 1.8, radius: 1.5, height: 4.4, points: 3300, color: 0x59607a },
     freezerburn: { hp: 1300, speed: 1.7, radius: 1.5, height: 4.2, points: 3400, color: 0xb9e4f5 },
     kettlebell: { hp: 1000, speed: 2.4, radius: 1.2, height: 3.8, points: 3100, color: 0xf1ead2 },
-    ding: { hp: 1150, speed: 2.0, radius: 1.5, height: 4.2, points: 3250, color: 0xd5d9e6 }
+    ding: { hp: 1150, speed: 2.0, radius: 1.5, height: 4.2, points: 3250, color: 0xd5d9e6 },
+    gnocco:  { hp: 55, speed: 3.0, radius: 0.5, height: 1.1, points: 120, color: 0xf3e3b8 },
+    cannolo: { hp: 85, speed: 2.4, radius: 0.5, height: 1.9, points: 220, color: 0xe0a458 },
+    polpetta: { hp: 260, speed: 2.0, radius: 0.9, height: 2.0, points: 500, color: 0xd83a2e },
+    mimic: { hp: 420, speed: 3.0, radius: 0.55, height: 1.9, points: 2500, color: 0x6a3cff }
   };
   var BOSS = { bagel: 1, toaster: 1, spindown: 1, broil: 1, freezerburn: 1, kettlebell: 1, ding: 1 };
 
@@ -1005,12 +1009,15 @@
       emit('killed', e.pos.x, e.pos.y + e.height * 0.6, e.pos.z, pts);
       if (VA.addScore) VA.addScore(Math.round(pts * scoreMult));
       if (e.kind === 'jelly' && e.gen === 0 && E.split) E.split(e);
+      if (e.kind === 'polpetta' && e.gen === 0 && E.splitMeat) E.splitMeat(e);
+      if (e.kind === 'mimic') { mimicKills++; mimicCool = 18; VA.bus.emit('mimic', 'dead'); }
     } else {
       emit('hit', false);
     }
   }
 
-  function leftCount() { return VA.enemies.length + Math.max(0, queue.length - qi); }
+  function waveCount() { var n = 0; for (var i = 0; i < VA.enemies.length; i++) if (!VA.enemies[i].noWave) n++; return n; }
+  function leftCount() { return waveCount() + Math.max(0, queue.length - qi); }
   function emitLeft() {
     var n = leftCount();
     if (n !== lastLeft) { lastLeft = n; emit('left', n); }
@@ -1093,8 +1100,8 @@
     else { spawnGap = SPAWN_GAP; wavePause = WAVE_PAUSE; maxAlive = MAX_ALIVE; }
   }
 
-  var UNLOCK = { bumbler: 1, zoomkin: 2, gunner: 3, lampwick: 4, mortar: 5, pigeon: 7, jelly: 8, gauze: 9, oven: 10 };
-  var BASEW = { bumbler: 3, zoomkin: 2, gunner: 2, lampwick: 1.6, mortar: 1.6, pigeon: 1.4, jelly: 1.4, gauze: 1.2, oven: 1.2 };
+  var UNLOCK = { bumbler: 1, zoomkin: 2, gnocco: 3, gunner: 3, cannolo: 6, polpetta: 8, lampwick: 4, mortar: 5, pigeon: 7, jelly: 8, gauze: 9, oven: 10 };
+  var BASEW = { gnocco: 1.5, cannolo: 1.3, polpetta: 1.1, bumbler: 3, zoomkin: 2, gunner: 2, lampwick: 1.6, mortar: 1.6, pigeon: 1.4, jelly: 1.4, gauze: 1.2, oven: 1.2 };
   var TIER3 = ['pigeon', 'jelly', 'gauze', 'oven'];
 
   function pickWeighted(kinds, n) {
@@ -1103,7 +1110,7 @@
     for (i = 0; i < kinds.length; i++) {
       k = kinds[i];
       w = BASEW[k];
-      if (k === 'bumbler' || k === 'zoomkin') w *= easy;
+      if (k === 'bumbler' || k === 'zoomkin' || k === 'gnocco') w *= easy;
       if (k === 'zoomkin' && curMode === 'blitz') w *= 2;
       ws.push(w); total += w;
     }
@@ -1174,12 +1181,12 @@
     } else if (mode === 'spawn') {
       if (qi < queue.length) {
         spawnTimer -= dt;
-        if (spawnTimer <= 0 && VA.enemies.length < maxAlive) {
+        if (spawnTimer <= 0 && waveCount() < maxAlive) {
           spawnEnemy(queue[qi++]);
           spawnTimer = spawnGap;
           emitLeft();
         }
-      } else if (VA.enemies.length === 0) {
+      } else if (waveCount() === 0) {
         mode = 'pause';
         modeTimer = wavePause;
       }
@@ -1245,7 +1252,7 @@
       if (p.y < 0.1) { killProjectile(p, true); continue; }
       if (P && P.pos && !P.dead) {
         var hx = p.x - P.pos.x, hz = p.z - P.pos.z;
-        if (hx * hx + hz * hz < 0.55 * 0.55 && p.y > P.pos.y - 0.15 && p.y < P.pos.y + 1.9) {
+        if (hx * hx + hz * hz < 0.55 * 0.55 && p.y > P.pos.y - 0.15 && p.y < P.pos.y + (P.height || 1.8) + 0.1) {   // crouching and sliding shrink the hit zone
           killProjectile(p, true);
           try { P.takeDamage(p.dmg, p.x - p.dx * 2, p.z - p.dz * 2); } catch (err) { /* ignore */ }
           continue;
@@ -1392,6 +1399,7 @@
   }
 
   // VA.Enemies.blast: kind 'frag' (linear falloff), 'stun' (freeze 4 s), 'fire' (burn zone 5 s, 25 dps)
+  E.stun = function (e, secs) { if (e && !e.dead) stunEnemy(e, secs); };   // used by the player's slide tackle
   E.blast = function (x, y, z, radius, damage, kind) {
     if (!inited) return;
     kind = kind || 'frag';
@@ -2637,6 +2645,335 @@
   BUILD.kettlebell = buildApplianceBoss; AI.kettlebell = aiApplianceBoss; ANIM.kettlebell = animApplianceBoss;
   BUILD.ding = buildApplianceBoss; AI.ding = aiApplianceBoss; ANIM.ding = animApplianceBoss;
 
+  // ================================================================ Italian-food crew
+  // Gnocco Rollo: potato dumpling that winds up, then rolls in a straight dash.
+  // Cannolo Cannone: pastry tube that fires a 3-shot ricotta fan.
+  // Mamma Polpetta: tanky meatball that bursts into two mini meatballs.
+  function buildGnocco(e) {
+    var P = e.parts, r = e.mesh, i;
+    var dough = 0xf3e3b8, ridge = 0xd9c58a, dk = 0x14102b;
+    var body = P.body = pivot(r, 0, 0, 0);
+    body.scale.set(e.size, e.size, e.size);
+    var roll = P.roll = pivot(body, 0, 0.5, 0);
+    part(e, roll, G.sphere, dough, 0, 0, 0, { sx: 0.55, sy: 0.46, sz: 0.62 });
+    for (i = -2; i <= 2; i++) part(e, roll, G.box, ridge, i * 0.12, 0.34, -0.02, { sx: 0.045, sy: 0.05, sz: 0.5, rz: i * 0.1, ol: 0.01, cast: false });
+    part(e, roll, G.sphere, 0x3be07a, 0.12, 0.46, 0.05, { sx: 0.15, sy: 0.025, sz: 0.1, rz: 0.4, ol: 0.01, cast: false });
+    P.face = pivot(body, 0, 0.5, 0);
+    eye(e, P.face, -0.17, 0.08, 0.52, 0.1);
+    eye(e, P.face, 0.17, 0.08, 0.52, 0.1);
+    brow(e, P.face, -0.17, 0.22, 0.56, 0.15, -0.45);
+    brow(e, P.face, 0.17, 0.22, 0.56, 0.15, 0.45);
+    part(e, P.face, G.box, dk, 0, -0.12, 0.58, { sx: 0.2, sy: 0.07, sz: 0.03, ol: 0, cast: false });
+    part(e, body, G.sphere, 0xc98f6a, -0.2, 0.06, 0.1, { sx: 0.12, sy: 0.07, sz: 0.2, ol: 0.02 });
+    part(e, body, G.sphere, 0xc98f6a, 0.2, 0.06, 0.1, { sx: 0.12, sy: 0.07, sz: 0.2, ol: 0.02 });
+    e.cd2 = 2 + Math.random() * 2;
+  }
+  function aiGnocco(e, dt, dx, dz, dist) {
+    var spd = 0;
+    var ix = dx / (dist || 1), iz = dz / (dist || 1);
+    if (e.state === 0) {
+      var wanted = dist > 1.4;
+      if (wanted) { spd = e.speed; walk(e, ix, iz, spd, dt); }
+      stuckCheck(e, dt, wanted);
+      e.cd2 -= dt;
+      if (e.cd2 <= 0 && dist > 4 && dist < 20) { e.state = 1; e.stateT = 0; }
+      if (dist < e.radius + 0.9) {
+        e.cd -= dt;
+        if (e.cd <= 0) { e.cd = 1.0; e.atk = 1; hurtPlayer(e, 8); }
+      }
+    } else if (e.state === 1) {
+      e.stateT += dt;
+      e.yaw = Math.atan2(dx, dz);
+      if (e.stateT >= 0.7) { e.state = 2; e.stateT = 0; e.dx = ix; e.dz = iz; e.hit = false; }
+    } else {
+      e.stateT += dt;
+      spd = 12;
+      e.pos.x += e.dx * spd * dt;
+      e.pos.z += e.dz * spd * dt;
+      if (!e.hit && dist < e.radius + 0.9) { e.hit = true; hurtPlayer(e, 14); }
+      if (e.stateT >= 0.85) { e.state = 0; e.cd2 = 3.5 + Math.random() * 1.5; e.lx = e.pos.x; e.lz = e.pos.z; }
+    }
+    return spd;
+  }
+  function animGnocco(e, dt, t, mv) {
+    var P = e.parts;
+    if (e.state === 1) {
+      var w = Math.min(1, e.stateT / 0.7);
+      P.body.scale.set(e.size * (1 + 0.25 * w), e.size * (1 - 0.35 * w), e.size * (1 + 0.25 * w));
+      P.body.position.y = Math.sin(T * 60) * 0.02 * w;
+    } else {
+      P.body.scale.set(e.size, e.size, e.size);
+      P.body.position.y = Math.abs(Math.sin(t * 8)) * 0.1 * mv;
+    }
+    if (e.state === 2) P.roll.rotation.x += dt * 22; else P.roll.rotation.x *= 0.85;
+  }
+
+  function buildCannolo(e) {
+    var P = e.parts, r = e.mesh, i;
+    var shell = 0xe0a458, shell2 = 0xc88a3a, cream = 0xfff7e0, dk = 0x14102b;
+    var body = P.body = pivot(r, 0, 0, 0);
+    part(e, body, G.sphere, 0x8a5a1f, -0.16, 0.1, 0.05, { sx: 0.13, sy: 0.09, sz: 0.2, ol: 0.02 });
+    part(e, body, G.sphere, 0x8a5a1f, 0.16, 0.1, 0.05, { sx: 0.13, sy: 0.09, sz: 0.2, ol: 0.02 });
+    part(e, body, G.cyl, shell, 0, 0.85, 0, { sx: 0.38, sy: 1.5, sz: 0.38 });
+    for (i = 0; i < 4; i++) part(e, body, G.cyl, shell2, 0, 0.35 + i * 0.32, 0, { sx: 0.395, sy: 0.04, sz: 0.395, ol: 0.01, cast: false });
+    part(e, body, G.cyl, cream, 0, 1.6, 0, { sx: 0.36, sy: 0.1, sz: 0.36, ol: 0.02 });
+    part(e, body, G.sphere, 0xffffff, 0, 1.72, 0, { sx: 0.25, sy: 0.17, sz: 0.25, ol: 0.02 });
+    for (i = 0; i < 5; i++) part(e, body, G.sphereLo, 0x4a2a1a, Math.sin(i * 1.3) * 0.2, 1.62, Math.cos(i * 1.3) * 0.2, { sx: 0.035, sy: 0.03, sz: 0.035, ol: 0, cast: false });
+    var face = P.face = pivot(body, 0, 1.0, 0);
+    eye(e, face, -0.14, 0.12, 0.34, 0.1);
+    eye(e, face, 0.14, 0.12, 0.34, 0.1);
+    brow(e, face, -0.14, 0.27, 0.38, 0.15, -0.35);
+    brow(e, face, 0.14, 0.27, 0.38, 0.15, 0.35);
+    part(e, face, G.box, dk, 0, -0.08, 0.39, { sx: 0.14, sy: 0.05, sz: 0.03, ol: 0, cast: false });
+    var barrel = P.barrel = pivot(body, 0, 0.7, 0.34);
+    part(e, barrel, G.cyl, 0xffffff, 0, 0, 0.3, { sx: 0.13, sy: 0.6, sz: 0.13, rx: Math.PI / 2, ol: 0.02 });
+    part(e, barrel, G.cyl, 0x3be07a, 0, 0, 0.62, { sx: 0.15, sy: 0.07, sz: 0.15, rx: Math.PI / 2, em: 0x3be07a, ol: 0.01, cast: false });
+    e.cd = 1.2 + Math.random();
+  }
+  function aiCannolo(e, dt, dx, dz, dist) {
+    var P = VA.Player.pos;
+    var ix = dx / (dist || 1), iz = dz / (dist || 1);
+    e.strafeT -= dt;
+    if (e.strafeT <= 0) { e.strafe = -e.strafe; e.strafeT = 1.5 + Math.random() * 2; }
+    var rad, str;
+    if (dist > 17) { rad = 1; str = 0.2; }
+    else if (dist < 9) { rad = -1; str = 0.4; }
+    else { rad = clamp((dist - 13) * 0.4, -1, 1); str = 0.7; }
+    var vx = ix * rad - iz * str * e.strafe, vz = iz * rad + ix * str * e.strafe;
+    var vl = Math.sqrt(vx * vx + vz * vz) || 1, f = Math.min(1, vl);
+    walk(e, vx / vl * f, vz / vl * f, e.speed, dt);
+    stuckCheck(e, dt, true);
+    e.cd -= dt;
+    if (e.cd <= 0 && dist < 24) {
+      e.cd = 3.2; e.atk = 1;
+      var cy = Math.cos(e.yaw), sy = Math.sin(e.yaw);
+      var wx = e.pos.x + 0.34 * sy + 0.0 * cy, wz = e.pos.z + 0.34 * cy;
+      var ang = [-0.28, 0, 0.28];
+      for (var k = 0; k < 3; k++) {
+        var c = Math.cos(ang[k]), s = Math.sin(ang[k]);
+        var tx = e.pos.x + dx * c - dz * s, tz = e.pos.z + dx * s + dz * c;
+        fireProjectile(wx, e.pos.y + 0.75, wz, tx, P.y + 1.15, tz);
+      }
+    }
+    e.atk = Math.max(0, e.atk - dt * 3);
+    return e.speed * f;
+  }
+  function animCannolo(e, dt, t, mv) {
+    var P = e.parts;
+    P.body.position.y = Math.abs(Math.sin(t * 7)) * 0.1 * mv;
+    P.body.rotation.z = Math.sin(t * 3.5) * 0.08 * mv;
+    P.barrel.position.z = 0.34 - e.atk * 0.18;
+    P.face.rotation.z = Math.sin(t * 2) * 0.05;
+  }
+
+  function buildPolpetta(e) {
+    var P = e.parts, r = e.mesh, i, s;
+    var meat = 0x8a3b24, meat2 = 0x6e2c1a, sauce = 0xd83a2e, dk = 0x14102b;
+    var body = P.body = pivot(r, 0, 0, 0);
+    body.scale.set(e.size, e.size, e.size);
+    P.legL = pivot(body, -0.3, 0.4, 0);
+    P.legR = pivot(body, 0.3, 0.4, 0);
+    for (s = -1; s <= 1; s += 2) {
+      var lg = s < 0 ? P.legL : P.legR;
+      part(e, lg, G.cyl, meat2, 0, -0.18, 0, { sx: 0.16, sy: 0.36, sz: 0.16 });
+      part(e, lg, G.sphere, 0xf1ead2, 0, -0.38, 0.08, { sx: 0.2, sy: 0.1, sz: 0.28, ol: 0.02 });
+    }
+    var torso = P.torso = pivot(body, 0, 0, 0);
+    part(e, torso, G.sphere, meat, 0, 1.05, 0, { sx: 0.95, sy: 0.82, sz: 0.9 });
+    for (i = 0; i < 9; i++) {
+      var a = i * 2.4, y = 0.75 + (i % 3) * 0.28;
+      part(e, torso, G.sphereLo, meat2, Math.sin(a) * 0.78, y, Math.cos(a) * 0.72, { sx: 0.12, sy: 0.1, sz: 0.12, ol: 0, cast: false });
+    }
+    part(e, torso, G.sphere, sauce, 0, 1.6, -0.05, { sx: 0.72, sy: 0.3, sz: 0.68, ol: 0.03 });
+    for (i = 0; i < 4; i++) part(e, torso, G.cyl, sauce, Math.sin(i * 1.6) * 0.58, 1.38, Math.cos(i * 1.6) * 0.5, { sx: 0.07, sy: 0.3 + (i % 2) * 0.12, sz: 0.07, ol: 0.01, cast: false });
+    for (i = 0; i < 5; i++) part(e, torso, G.cyl, 0xf3dd91, Math.sin(i * 1.2) * 0.1, 1.9, Math.cos(i * 1.2) * 0.1, { sx: 0.025, sy: 0.4, sz: 0.025, rz: Math.sin(i * 2.1) * 0.5, rx: Math.cos(i * 1.7) * 0.5, ol: 0.01, cast: false });
+    part(e, torso, G.sphere, 0xffe9a0, 0.2, 1.78, 0.2, { sx: 0.1, sy: 0.05, sz: 0.1, ol: 0, cast: false });
+    eye(e, torso, -0.26, 1.12, 0.8, 0.16);
+    eye(e, torso, 0.26, 1.12, 0.8, 0.16);
+    brow(e, torso, -0.27, 1.38, 0.86, 0.26, -0.45);
+    brow(e, torso, 0.27, 1.38, 0.86, 0.26, 0.45);
+    part(e, torso, G.box, dk, 0, 0.82, 0.88, { sx: 0.36, sy: 0.12, sz: 0.04, ol: 0, cast: false });
+    part(e, torso, G.box, 0xffffff, -0.1, 0.86, 0.91, { sx: 0.06, sy: 0.06, sz: 0.02, ol: 0, cast: false });
+    part(e, torso, G.box, 0xffffff, 0.1, 0.86, 0.91, { sx: 0.06, sy: 0.06, sz: 0.02, ol: 0, cast: false });
+    P.armL = pivot(torso, -0.95, 1.05, 0);
+    P.armR = pivot(torso, 0.95, 1.05, 0);
+    for (s = -1; s <= 1; s += 2) {
+      var arm = s < 0 ? P.armL : P.armR;
+      part(e, arm, G.cyl, meat2, 0, -0.25, 0, { sx: 0.13, sy: 0.5, sz: 0.13 });
+      part(e, arm, G.sphere, meat, 0, -0.55, 0, { sx: 0.22, sy: 0.22, sz: 0.22 });
+    }
+    e.cd = 0.8;
+  }
+  function aiPolpetta(e, dt, dx, dz, dist) {
+    var P = VA.Player.pos, spd = 0;
+    var reach = e.radius + 0.5 + 0.55;
+    var wanted = dist > reach * 0.8;
+    if (wanted) { spd = e.speed; walk(e, dx / (dist || 1), dz / (dist || 1), spd, dt); }
+    stuckCheck(e, dt, wanted);
+    e.cd -= dt;
+    if (dist < reach && e.cd <= 0 && P.y < e.pos.y + e.height - 0.2) {
+      e.cd = 1.2; e.atk = 1;
+      hurtPlayer(e, e.gen ? 8 : 16);
+    }
+    e.atk = Math.max(0, e.atk - dt * 3);
+    return spd;
+  }
+  function animPolpetta(e, dt, t, mv) {
+    var P = e.parts, sw = Math.sin(t * 6);
+    P.legL.rotation.x = sw * 0.7 * mv;
+    P.legR.rotation.x = -sw * 0.7 * mv;
+    P.armL.rotation.x = -sw * 0.5 * mv - e.atk * 2.4;
+    P.armR.rotation.x = sw * 0.5 * mv - e.atk * 2.4;
+    P.torso.position.y = Math.abs(sw) * 0.08 * mv;
+    P.torso.rotation.z = Math.sin(t * 3) * 0.05 * mv;
+  }
+  // Any direct spawn of The Mimic (not only manageMimic) starts with valid replay state.
+  E.spawn = function (kind, o, px, pz) {
+    var e = spawnEnemy(kind, o, px, pz);
+    if (e && kind === 'mimic' && e.play === undefined) {
+      e.noWave = true; e.fly = true; e.play = trailT; e.lastHp = e.hp;
+    }
+    return e;
+  };
+  // Debug/tuning helper: the kinds and total HP a wave would spawn, without changing game state.
+  E.previewWave = function (n, modeId) {
+    var sq = queue.slice(), sqi = qi, sm = curMode, sh = hpMult, sw = waveNo;
+    var res = { kinds: {}, count: 0, hp: 0 };
+    curMode = modeId || 'survival';
+    hpMult = 1 + 0.12 * (n - 1); waveNo = n;
+    buildQueue(n);
+    for (var i = 0; i < queue.length; i++) {
+      var k = queue[i], d = DEFS[k], h = d.hp * hpMult * dif().hp;
+      if (curMode === 'bossrush' && BOSS[k]) h = d.hp * (1 + 0.15 * (n - 1)) * dif().hp;
+      res.kinds[k] = (res.kinds[k] || 0) + 1; res.count++; res.hp += h;
+    }
+    queue = sq; qi = sqi; curMode = sm; hpMult = sh; waveNo = sw;
+    return res;
+  };
+  E.splitMeat = function (e) {
+    var cx = Math.cos(e.yaw), cz = -Math.sin(e.yaw);
+    for (var s = -1; s <= 1; s += 2) {
+      var x = e.pos.x + cx * s * 1.0, z = e.pos.z + cz * s * 1.0;
+      if (insideSolid(x, z, 0.4)) { x = e.pos.x; z = e.pos.z; }
+      var c = spawnEnemy('polpetta', { size: 0.5, gen: 1, hp: e.maxHp * 0.25, speedMul: 1.7, points: 80 }, x, z);
+      if (c) { c.yaw = e.yaw; c.spawnT = 0.15; c.cd = 0.6; }
+    }
+    burst(e.pos.x, e.pos.y + 1.0, e.pos.z, 0xd83a2e, 18);
+  };
+
+  // ================================================================ THE MIMIC
+  // A shadow that replays your own footsteps, delayed. Keep moving and it never reaches you.
+  // Camp, back-track or stand still and it catches up to the exact spot you stood in.
+  var trail = [], trailT = 0, trailAcc = 0, mimicCool = 8, mimicKills = 0;
+  VA.fear = 0;
+  function recordTrail(dt, live) {
+    if (!live) return;
+    trailT += dt; trailAcc += dt;
+    if (trailAcc < 0.1) return;
+    trailAcc = 0;
+    var P = VA.Player.pos;
+    trail.push({ t: trailT, x: P.x, y: P.y, z: P.z });
+    if (trail.length > 600) trail.splice(0, 100);
+  }
+  function sampleAt(t) {
+    var n = trail.length;
+    if (n < 2) return null;
+    if (t <= trail[0].t) return trail[0];
+    if (t >= trail[n - 1].t) return trail[n - 1];
+    var lo = 0, hi = n - 1;
+    while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (trail[mid].t <= t) lo = mid; else hi = mid; }
+    var a = trail[lo], b = trail[hi], u = (t - a.t) / (b.t - a.t || 1);
+    return { t: t, x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, z: a.z + (b.z - a.z) * u };
+  }
+  function findMimic() {
+    for (var i = 0; i < VA.enemies.length; i++) if (VA.enemies[i].kind === 'mimic' && !VA.enemies[i].dead) return VA.enemies[i];
+    return null;
+  }
+  function mimicDelay() { return clamp(22 - 2.5 * Math.max(0, waveNo - 3) - 3 * mimicKills, 6, 22); }
+  function manageMimic(dt, live) {
+    if (!live || waveNo < 3 || findMimic()) return;
+    mimicCool -= dt;
+    if (mimicCool > 0) return;
+    var D = mimicDelay();
+    if (trailT < D + 1) return;
+    var s0 = sampleAt(trailT - D);
+    if (!s0) return;
+    var e = spawnEnemy('mimic', { hpm: 1 + 0.08 * (waveNo - 3) }, s0.x, s0.z);
+    if (!e) return;
+    e.noWave = true; e.fly = true; e.play = trailT - D; e.lastHp = e.hp; e.pos.y = s0.y;
+    VA.bus.emit('mimic', 'spawn');
+  }
+  function aiMimic(e, dt, dx, dz, dist) {
+    var P = VA.Player.pos;
+    e.play += dt;
+    if (e.hp < e.lastHp) { e.play -= (e.lastHp - e.hp) * 0.02; e.lastHp = e.hp; }   // every hit rewinds it in time
+    if (e.play > trailT) e.play = trailT;
+    e.lag = trailT - e.play;
+    var s0 = sampleAt(e.play);
+    var spd = 0;
+    if (s0) {
+      var mx = s0.x - e.pos.x, mz = s0.z - e.pos.z;
+      spd = Math.sqrt(mx * mx + mz * mz) / Math.max(dt, 1e-3);
+      e.pos.set(s0.x, s0.y, s0.z);
+    }
+    e.cd -= dt;
+    if (dist < 1.2 && Math.abs(P.y - e.pos.y) < 1.8 && e.cd <= 0) {
+      e.cd = 1.0; e.atk = 1;
+      hurtPlayer(e, 22);
+    }
+    e.atk = Math.max(0, e.atk - dt * 3);
+    return Math.min(spd, e.speed * 1.6);
+  }
+  function updateFear(dt, live) {
+    var target = 0, m = findMimic();
+    if (live && m) {
+      var P = VA.Player.pos, dx = m.pos.x - P.x, dz = m.pos.z - P.z, d = Math.sqrt(dx * dx + dz * dz);
+      target = clamp(1 - (d - 2) / 18, 0, 1);
+      var fx = -Math.sin(VA.Player.yaw), fz = -Math.cos(VA.Player.yaw);
+      VA.mimicBehind = d < 9 && (dx * fx + dz * fz) / (d || 1) < -0.2;
+      VA.mimicDist = d;
+    } else { VA.mimicBehind = false; VA.mimicDist = 99; }
+    if (live && VA.Player.health !== undefined && VA.Player.health < 40) target = Math.max(target, 0.4 + (40 - VA.Player.health) / 40 * 0.3);
+    VA.fear += (target - VA.fear) * Math.min(1, dt * (target > VA.fear ? 3 : 1));
+  }
+  function buildMimic(e) {
+    var P = e.parts, r = e.mesh, s;
+    var skin = 0x0d0a1c, rim = 0x2b1a66, eyeC = 0xff1f3d;
+    var body = P.body = pivot(r, 0, 0, 0);
+    part(e, body, G.cyl, 0x6a3cff, 0, 0.02, 0, { sx: 1.3, sy: 0.02, sz: 1.3, em: 0x6a3cff, ol: 0, cast: false });
+    P.legL = pivot(body, -0.16, 0.85, 0); P.legR = pivot(body, 0.16, 0.85, 0);
+    for (s = -1; s <= 1; s += 2) {
+      var lg = s < 0 ? P.legL : P.legR;
+      part(e, lg, G.cyl, skin, 0, -0.42, 0, { sx: 0.12, sy: 0.85, sz: 0.12, em: rim });
+    }
+    var torso = P.torso = pivot(body, 0, 0, 0);
+    part(e, torso, G.cyl, skin, 0, 1.15, 0, { sx: 0.34, sy: 0.7, sz: 0.2, em: rim });
+    P.head = pivot(torso, 0, 1.62, 0);
+    part(e, P.head, G.sphere, skin, 0, 0, 0, { sx: 0.23, sy: 0.27, sz: 0.22, em: rim });
+    part(e, P.head, G.sphereLo, eyeC, -0.07, 0.03, 0.18, { sx: 0.05, sy: 0.035, sz: 0.03, em: eyeC, ol: 0, cast: false });
+    part(e, P.head, G.sphereLo, eyeC, 0.07, 0.03, 0.18, { sx: 0.05, sy: 0.035, sz: 0.03, em: eyeC, ol: 0, cast: false });
+    P.armL = pivot(torso, -0.27, 1.4, 0); P.armR = pivot(torso, 0.27, 1.4, 0);
+    for (s = -1; s <= 1; s += 2) {
+      var arm = s < 0 ? P.armL : P.armR;
+      part(e, arm, G.cyl, skin, 0, -0.55, 0, { sx: 0.07, sy: 1.1, sz: 0.07, em: rim });
+      part(e, arm, G.cone, skin, 0, -1.2, 0, { sx: 0.1, sy: 0.3, sz: 0.1, rx: Math.PI, em: rim, ol: 0.02 });
+    }
+    e.cd = 1.5;
+  }
+  function animMimic(e, dt, t, mv) {
+    var P = e.parts, sw = Math.sin(t * 8);
+    P.legL.rotation.x = sw * 0.6 * Math.min(1.2, mv);
+    P.legR.rotation.x = -sw * 0.6 * Math.min(1.2, mv);
+    P.armL.rotation.x = -0.15 + Math.sin(t * 2.1) * 0.08 - e.atk * 1.6;
+    P.armR.rotation.x = -0.15 + Math.cos(t * 1.9) * 0.08 - e.atk * 1.6;
+    P.head.rotation.z = Math.sin(t * 1.3) * 0.18 + (Math.random() < 0.02 ? (Math.random() - 0.5) * 0.9 : 0);   // wrong-angled head twitch
+    e.mesh.visible = !(VA.fear > 0.5 && Math.random() < 0.04 * VA.fear);   // flickers when you are scared
+  }
+  BUILD.mimic = buildMimic; AI.mimic = aiMimic; ANIM.mimic = animMimic;
+  BUILD.gnocco = buildGnocco; AI.gnocco = aiGnocco; ANIM.gnocco = animGnocco;
+  BUILD.cannolo = buildCannolo; AI.cannolo = aiCannolo; ANIM.cannolo = animCannolo;
+  BUILD.polpetta = buildPolpetta; AI.polpetta = aiPolpetta; ANIM.polpetta = animPolpetta;
+
 
   // ---------------------------------------------------------------- health bars (pooled sprites)
   var BAR_N = 14;
@@ -2879,6 +3216,7 @@
     queue.length = 0; qi = 0;
     mode = 'idle'; active = false; waveNo = 0; lastLeft = -1; wardenBudget = 0;
     updateInstancedEnemies();
+    trail.length = 0; trailT = 0; trailAcc = 0; mimicCool = 8; mimicKills = 0; VA.fear = 0;
   };
 
   function clearZones() {
@@ -2921,7 +3259,8 @@
     var list = VA.enemies;
     var i, e;
 
-    if (playing) updateWaves(dt);
+    if (playing) { updateWaves(dt); recordTrail(dt, live); manageMimic(dt, live); }
+    updateFear(dt, live);
 
     if (live) {
       for (i = list.length - 1; i >= 0; i--) {
@@ -2936,6 +3275,7 @@
         e.mv += ((sp / e.speed) - e.mv) * Math.min(1, dt * 8);
         var tr = e.kind === 'zoomkin' ? 8 : 5;
         if (e.kind === 'bagel' || e.kind === 'toaster') { if (e.state === 1) tr = 1.5; else if (e.state === 2) tr = 0; }
+        else if (e.kind === 'gnocco' && e.state === 2) tr = 0;
         else if (e.kind === 'oven') { if (e.state === 1) tr = 1.2; else if (e.state >= 2) tr = 0; }
         if (tr > 0) turn(e, Math.atan2(dx, dz), tr, dt);
       }

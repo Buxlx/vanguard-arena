@@ -5,7 +5,7 @@
   var UI = VA.UI = {};
 
   var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-  var els = {};
+  var els = { crouchBtns: [] };
   var root, canvas;
   var keys = {};
   var locked = false;
@@ -183,6 +183,9 @@
     '.va-gren em{position:absolute;right:-6px;top:-6px;min-width:1.7em;height:1.7em;padding:0 .3em;border-radius:999px;background:var(--navy);color:#fff;font-style:normal;font-size:.85em;display:flex;align-items:center;justify-content:center;border:2px solid #fff;pointer-events:none}',
     '.va-aim{width:var(--bs);height:var(--bs);right:calc(var(--cx) + (var(--fs) / 2 + var(--bs) / 2 + 8px) * .7071 - var(--bs) / 2);bottom:calc(var(--cy) + (var(--fs) / 2 + var(--bs) / 2 + 8px) * .7071 - var(--bs) / 2);font-size:calc(var(--bs) * .24);background:radial-gradient(circle at 35% 30%,#f2f8ff,#7db8ff)}',
     '.va-reloadb{width:var(--bs2);height:var(--bs2);right:calc(var(--cx) - var(--bs2) / 2);bottom:calc(var(--cy) + var(--fs) / 2 + 8px);font-size:calc(var(--bs2) * .21);background:radial-gradient(circle at 35% 30%,#8ffcf3,var(--teal))}',
+    '.va-crouch{width:var(--bs);height:var(--bs);right:calc(var(--cx) + var(--fs) / 2 + var(--bs) * 2 + 24px);bottom:calc(var(--cy) - var(--fs) * .18 - var(--bs) / 2);font-size:calc(var(--bs) * .19);background:radial-gradient(circle at 35% 30%,#ffd9f0,#ff7fc8)}',
+    '.va-crouch.on{box-shadow:0 0 0 3px var(--sun),0 6px 0 rgba(0,0,0,.4);filter:brightness(1.12)}',
+    '.va-emotechip{top:calc(var(--st) + 104px);background:linear-gradient(180deg,#ffe29a,var(--sun))}',
     '.va-sw{width:var(--bs2);height:var(--bs2);right:calc(var(--cx) + var(--fs) / 2 + var(--bs) + 16px + var(--bs) / 2 - var(--bs2) / 2);bottom:calc(var(--cy) - var(--fs) * .18 + var(--bs) / 2 + 8px);font-size:calc(var(--bs2) * .19);background:radial-gradient(circle at 35% 30%,#cdb8ff,var(--violet))}',
     '#ui{--ts:1;--to:.85;--fs:calc(clamp(84px,20vmin,128px) * var(--ts));--bs:calc(clamp(56px,13vmin,84px) * var(--ts));--bs2:calc(clamp(48px,11vmin,70px) * var(--ts));--cx:calc(var(--sr) + 18px + var(--fs) / 2);--cy:calc(var(--sb) + 22px + var(--fs) / 2)}',
     /* v3: weapon bar, grenades, scope, banner */
@@ -406,6 +409,9 @@
     var vb = el('button', 'va-viewchip', hud, 'VIEW');
     vb.type = 'button'; vb.setAttribute('aria-label', 'Switch camera view');
     bindPress(vb, function () { if (VA.state.playing && !VA.state.paused) VA.input.viewToggle = true; });
+    var eb = el('button', 'va-viewchip va-emotechip', hud, 'EMOTE');
+    eb.type = 'button'; eb.setAttribute('aria-label', 'Emotes');
+    bindPress(eb, function () { if (VA.state.playing && !VA.state.paused && VA.Emotes) VA.Emotes.toggle(); });
 
     var am = els.ammoBox = el('div', 'va-ammo', hud);
     els.weapon = el('div', 'wn', am, 'ASSAULT RIFLE');
@@ -468,6 +474,8 @@
     bindPress(play, startGame);
     var sb1 = el('button', 'va-btn sm violet', bar, 'SETTINGS'); sb1.type = 'button';
     bindPress(sb1, function () { openSettings('home'); });
+    var hl1 = el('button', 'va-btn sm', bar, 'HUD LAYOUT'); hl1.type = 'button';
+    bindPress(hl1, function () { if (VA.HudEdit) VA.HudEdit.open('home'); });
     var hb = el('button', 'va-btn sm teal', bar, 'HOW TO PLAY'); hb.type = 'button';
     var ctrl = els.ctrl = el('div', 'va-ctrl', mc);
     ctrl.style.display = 'none';
@@ -490,7 +498,8 @@
         '<li><kbd>LEFT</kbd> Drag to move (stick)</li><li><kbd>RIGHT</kbd> Drag to aim</li>' +
         '<li><kbd>FIRE</kbd> Hold to shoot, drag to look</li><li><kbd>AIM</kbd> Hold to zoom / scope</li>' +
         '<li><kbd>GREN</kbd> Tap throw, hold to change type</li><li><kbd>JUMP</kbd> Hop over crates</li>' +
-        '<li><kbd>RELOAD</kbd> Reload weapon</li><li><kbd>SWITCH</kbd> Next weapon (or tap the top bar)</li>');
+        '<li><kbd>RELOAD</kbd> Reload weapon</li><li><kbd>SWITCH</kbd> Next weapon (or tap the top bar)</li>' +
+        '<li><kbd>CROUCH</kbd> Tap to duck, tap while running to slide</li><li><kbd>EMOTE</kbd> Wave, bow, clap, cheer, dance</li>');
     } else {
       el('h3', '', ctrl, 'CONTROLS');
       el('ul', '', ctrl,
@@ -499,8 +508,11 @@
         '<li><kbd>SPACE</kbd> Jump</li><li><kbd>R</kbd> Reload</li>' +
         '<li><kbd>G</kbd> Throw grenade</li><li><kbd>T</kbd> Change grenade type</li>' +
         '<li><kbd>1</kbd>-<kbd>5</kbd> Select weapon</li><li><kbd>Q</kbd> <kbd>WHEEL</kbd> Next weapon</li>' +
-        '<li><kbd>V</kbd> Switch camera view</li><li><kbd>B</kbd> Emote (third person)</li>' +
-        '<li><kbd>F</kbd> Pet drone</li><li><kbd>ESC</kbd> Pause</li>');
+        '<li><kbd>V</kbd> Switch camera view</li><li><kbd>ESC</kbd> Pause</li>' +
+        '<li><kbd>C</kbd> / <kbd>CTRL</kbd> Hold to crouch</li><li><kbd>C</kbd> while running Slide</li>' +
+        '<li><kbd>E</kbd> Emote menu, then <kbd>1</kbd>-<kbd>6</kbd></li>' +
+        '<li><kbd>B</kbd> Gawker STARE (when awake)</li><li><kbd>Z</kbd> Fuzzo ROAR (when awake)</li>' +
+        '<li><kbd>F</kbd> Pet drone</li>');
     }
     els.menuNote = el('div', 'va-note', mc, isTouch ? '' : 'Click PLAY to capture the mouse. Esc pauses. Press F to pet the drone.');
 
@@ -512,6 +524,7 @@
     var rb = el('button', 'va-btn', pcol, 'RESUME'); rb.type = 'button'; bindPress(rb, function () { UI.resume(); });
     var pr = el('div', 'va-row', pcol);
     var ps = el('button', 'va-btn sm violet', pr, 'SETTINGS'); ps.type = 'button'; bindPress(ps, function () { openSettings('pause'); });
+    var phl = el('button', 'va-btn sm', pr, 'HUD LAYOUT'); phl.type = 'button'; bindPress(phl, function () { if (VA.HudEdit) VA.HudEdit.open('pause'); });
     var pq = el('button', 'va-btn sm coral', pr, 'QUIT TO HOME'); pq.type = 'button'; bindPress(pq, quitHome);
 
     // Settings
@@ -1093,6 +1106,7 @@
     for (var k in panels) panels[k].classList.toggle('show', k === name);
     if (name === 'home') refreshHome(true);
   }
+  UI.showPanel = showPanel;                          // used by the HUD layout editor (hudedit.js)
   function openSettings(from) {
     settingsFrom = from;
     refreshSettings();
@@ -1111,6 +1125,7 @@
   // ---------------------------------------------------------------- pause / quit
   UI.pause = function () {
     if (!VA.state.playing || VA.state.paused) return;
+    if (VA.Emotes) VA.Emotes.close();
     VA.state.paused = true;
     stamp = performance.now();
     resetInput();
@@ -1239,6 +1254,7 @@
     deskButton(layer, 'va-jump', 'JUMP', function () { VA.input.jump = true; });
     deskButton(layer, 'va-reloadb', 'RELOAD', function () { VA.input.reload = true; });
     deskButton(layer, 'va-sw', 'SWITCH', function () { VA.input.switchWeapon = true; });
+    els.crouchBtns.push(deskButton(layer, 'va-crouch', 'CROUCH', function () { VA.input.crouchTap = true; }));
     var gb = deskButton(layer, 'va-gren', 'GREN<em>0</em>', function () { VA.input.grenade = true; });
     gb.addEventListener('contextmenu', function (e) { e.preventDefault(); e.stopPropagation(); VA.input.grenadeSwitch = true; });
     els.grenBtn = gb;
@@ -1322,6 +1338,7 @@
     touchButton(layer, 'va-jump', 'JUMP', function () { VA.input.jump = true; });
     touchButton(layer, 'va-reloadb', 'RELOAD', function () { VA.input.reload = true; });
     touchButton(layer, 'va-sw', 'SWITCH', function () { VA.input.switchWeapon = true; });
+    els.crouchBtns.push(touchButton(layer, 'va-crouch', 'CROUCH', function () { VA.input.crouchTap = true; }));   // tap: crouch / stand; tap while running: slide
     // GRENADE: tap throws, long-press (350 ms) cycles the type
     var gTimer = 0, gLong = false;
     els.grenBtn = touchButton(layer, 'va-gren', 'GREN<em>0</em>', function () {
@@ -1352,7 +1369,7 @@
   function hidePanels() { showPanel(''); }
   function resetInput() {
     var i = VA.input;
-    i.moveX = 0; i.moveY = 0; i.fire = false; i.aim = false;
+    i.moveX = 0; i.moveY = 0; i.fire = false; i.aim = false; i.crouch = false;
     keys = {};
     if (UI._releaseTouch) UI._releaseTouch();
   }
@@ -1395,7 +1412,6 @@
     VA.input.moveX = x; VA.input.moveY = y;
   }
 
-  var emoteIdx = 0;
   function onKeyDown(e) {
     if (!VA.state.playing) {
       if (e.code === 'Escape' && panels.settings.classList.contains('show')) { closeSettings(); return; }
@@ -1430,24 +1446,25 @@
     else if (c === 'KeyG') VA.input.grenade = true;
     else if (c === 'KeyT') VA.input.grenadeSwitch = true;
     else if (c === 'KeyV') VA.input.viewToggle = true;
-    else if (c === 'KeyB') {
-      var em = EMOTES[emoteIdx % EMOTES.length]; emoteIdx++;
-      var ch = (VA.character && VA.character()) || {};
-      if (VA.Player && VA.Player.emote && VA.Player.emote(em.id)) toast('EMOTE: ' + em.label.toUpperCase(), hexCss(ch.accent || '#ffd23f'));
-      else toast('EMOTE NEEDS THIRD PERSON (V)', '#ffd23f');
-    }
+    else if (c === 'KeyC' || c === 'ControlLeft' || c === 'ControlRight') { VA.input.crouch = true; VA.input.crouchEdge = true; }
+    else if (c === 'KeyE') { if (VA.Emotes) VA.Emotes.toggle(); }
     else if (c === 'KeyF') {
       if (VA.Player && VA.Player.petDrone) {
         var pn = VA.Player.petDrone();
         if (pn) toast('PET DRONE: GOOD BOY #' + pn, '#ffd23f');
       }
     }
-    else if (c.length === 6 && c.indexOf('Digit') === 0 && c.charAt(5) >= '1' && c.charAt(5) <= '5') VA.input.weaponSlot = parseInt(c.charAt(5), 10) - 1;
+    else if (c.length === 6 && c.indexOf('Digit') === 0 && c.charAt(5) >= '1' && c.charAt(5) <= '9') {
+      var dn = parseInt(c.charAt(5), 10);
+      if (VA.Emotes && VA.Emotes.isOpen()) VA.Emotes.pick(dn - 1);          // 1-6 choose an emote while the emote menu is open
+      else if (dn <= 5) VA.input.weaponSlot = dn - 1;
+    }
   }
   function onKeyUp(e) {
     keys[e.code] = false;
     var c = e.code;
     if (c === 'KeyW' || c === 'KeyA' || c === 'KeyS' || c === 'KeyD' || c.indexOf('Arrow') === 0) recomputeMove();
+    else if (c === 'KeyC' || c === 'ControlLeft' || c === 'ControlRight') VA.input.crouch = !!(keys.KeyC || keys.ControlLeft || keys.ControlRight);
   }
 
   // True for the game view itself, including the touch zones that cover it on
@@ -1681,6 +1698,7 @@
     bus.on('settings', function () { applyTouch(); refreshSettings(); });
     bus.on('weapon', function (name) { els.weapon.textContent = String(name || '').toUpperCase(); });
     bus.on('reloading', function (on) { els.reload.classList.toggle('on', !!on); });
+    bus.on('stance', function (st) { els.crouchBtns.forEach(function (b) { b.classList.toggle('on', st !== 'stand'); }); });
     bus.on('wave', function (n) { els.wave.textContent = 'WAVE ' + n; showBanner(n); });
     bus.on('weapons', function (names, idx) { setWeapons(names, idx); });
     bus.on('grenades', function (counts, type) { setGrenades(counts, type); });
@@ -1708,8 +1726,6 @@
       els.wave.textContent = 'WAVE 1';
       els.left.textContent = '';
       resetCombo();
-      var chAcc = (VA.character && VA.character() && VA.character().accent) || '#ffd23f';
-      toast('PET DRONE ONLINE', hexCss(chAcc));
       if (VA.profile && VA.profile.mode === 'unplugged') toast('UNPLUGGED - NO REHEAT', '#bfe9ff');
       startLoop();
     });

@@ -1550,7 +1550,7 @@
       // phones/slow GPUs the fill cost grows with the square of this number.
       if (q === 'low') { pr = Math.min(dpr, 1); fn = 30; ff = 110; }
       else if (q === 'medium') { pr = Math.min(dpr, 1); fn = 40; ff = 150; }
-      else { pr = Math.min(dpr, 1.25); fn = 55; ff = 260; }
+      else { pr = Math.min(dpr, 2); fn = 55; ff = 260; }
       appliedQuality = q;
       qualityPr = pr;
       autoPr = 1;
@@ -1623,7 +1623,7 @@
     renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: false, stencil: false, alpha: true, powerPreference: 'high-performance' });
     renderer.setClearColor(0x000000, 0);
     canvasEl.style.background = 'transparent';
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputEncoding = THREE.sRGBEncoding;
     // Toon style: no filmic tone mapping, so the saturated palette renders as

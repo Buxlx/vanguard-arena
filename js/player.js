@@ -12,6 +12,22 @@
   var SPEED = 7.5, GROUND_ACCEL = 75, GROUND_DECEL = 60, AIR_ACCEL = 20, AIR_DECEL = 1.5;
   var JUMP_V = 8.5, GRAVITY = 24, MAX_FALL = 45;
   var EPS = 0.01, PUSH = 0.0005;
+
+  // ---- stance: crouch (hold C / Ctrl, tap the touch button) and slide (crouch while running)
+  var EYE_C = 1.02, H_C = 1.15, EYE_S = 0.70, H_S = 0.95;   // eye / collider height: crouched, sliding
+  var CROUCH_SPEED = 0.55, SLIDE_TIME = 0.9, SLIDE_CD = 0.9, SLIDE_BOOST = 1.6, SLIDE_DMG = 22;
+  var curH = HEIGHT, eyeNow = EYE;                          // live collider height and smoothed eye height
+  var crouchLatched = false, sliding = false, slideT = 0, slideCd = 0, slideDX = 0, slideDZ = 0, slideV0 = 0, slideCur = 0;
+  var slideHits = [], slideRoll = 0, slideFov = 0, stanceMul = 1, lastStance = 'stand';
+  var stanceK = { crouch: 0, slide: 0 };                    // smoothed 0..1 blend weights for the body rig
+
+  // ---- emotes: the camera swings round to the front and the character performs. Any action cancels one.
+  var EMOTE_IDS = ['wave', 'bow', 'clap', 'cheer', 'thumbs_up', 'dance_groove'];
+  var EMOTES = {
+    wave: { dur: 2.6 }, bow: { dur: 2.3 }, clap: { dur: 2.8 }, cheer: { dur: 2.8 }, thumbs_up: { dur: 2.4 }, dance_groove: { dur: 0 }   // dur 0 = loops until cancelled
+  };
+  var emoteId = '', emoteOn = false, emoteT = 0, emoteK = 0, emoteOrbit = 0, emoteLook = null;
+  var EP = { aR: 0, aRz: 0, aL: 0, aLz: 0, eR: 0, eL: 0, hipY: 0, hipRz: 0, torX: 0, torY: 0, torZ: 0, headX: 0, headZ: 0, legL: 0, legR: 0, shinL: 0, shinR: 0 };
   var PITCH_MAX = 1.45;
   var DEFAULT_HP = 150, MAX_SHIELD = 50;
   var D2R = Math.PI / 180;
@@ -163,7 +179,7 @@
     'rifle_strafe_left', 'rifle_strafe_right', 'rifle_fire', 'rifle_reload',
     'jump_start', 'jump_air', 'jump_land', 'fall', 'throw_grenade'];
   // The same six lobby emote clips Claude's operator stage plays.
-  var ARA_EMOTE_ANIMS = ['wave', 'bow', 'clap', 'cheer', 'thumbs_up', 'dance_groove'];
+  var ARA_EMOTE_ANIMS = EMOTE_IDS;
   P.ARA_GAME_ANIMS = ARA_GAME_ANIMS;
   P.ARA_EMOTE_ANIMS = ARA_EMOTE_ANIMS;
   var araBody = null, araRig = null, araPivot = null, araTok = 0, araLoadId = null;
@@ -541,7 +557,7 @@
         else petBeam.material.opacity = Math.max(0, petBeamLife / 0.16) * 0.9;
       }
     }
-    var on = !!(VA.state && VA.state.playing) && !P.dead;
+    var on = !!(VA.state && VA.state.playing) && !P.dead && P.droneOwned !== false;
     petRoot.visible = on;
     if (!on) { if (petBeam) petBeam.visible = false; return; }
     var sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
@@ -606,7 +622,7 @@
 
   P.setOvercharge = function (n) { petStacks = Math.max(0, Math.min(4, n | 0)); };
   P.petDrone = function () {
-    if (!petRoot || !(VA.state && VA.state.playing) || P.dead) return 0;
+    if (!petRoot || P.droneOwned === false || !(VA.state && VA.state.playing) || P.dead) return 0;
     petSpin = 0.7; petPets++;
     if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(petPos.x, petPos.y, petPos.z, petAccentHex, 10);
     return petPets;
@@ -1138,7 +1154,7 @@
     }
     if (!araGlbCache[id]) {
       araGlbCache[id] = loadAraModuleP().then(function (ara) {
-        return ara.createCharacterGLB('The Soldier', { detail: 'medium', animations: ARA_GAME_ANIMS.concat(ARA_EMOTE_ANIMS), weapon: 'rifle', colors: araColors(ch) });
+        return ara.createCharacterGLB('The Soldier', { detail: 'medium', animations: ARA_GAME_ANIMS.concat(EMOTE_IDS), weapon: 'rifle', colors: araColors(ch) });
       });
       araGlbCache[id].catch(function () { delete araGlbCache[id]; });
     }
@@ -1415,7 +1431,7 @@
     for (var c = 0; c < gltf.animations.length; c++) {
       var clip = gltf.animations[c];
       var id = araNameToId[clip.name] || clip.name;
-      if (ARA_GAME_ANIMS.indexOf(id) < 0 && ARA_EMOTE_ANIMS.indexOf(id) < 0) continue;
+      if (ARA_GAME_ANIMS.indexOf(id) < 0 && EMOTE_IDS.indexOf(id) < 0) continue;
       actions[id] = mixer.clipAction(clip); n++;
     }
     araBody = {
@@ -1453,14 +1469,6 @@
     A.lockId = id;
     return true;
   }
-  // Plays one Ara emote clip on the live third-person body (same clips as the
-  // lobby stage). Returns false when the body is not ready or not visible.
-  P.emote = function (id) {
-    if (!araBody || curEffectiveView !== 'third') return false;
-    var act = araBody.actions[id];
-    if (!act) return false;
-    return playAraOnce(id, 0.15, 1, Math.min(2.4, act.getClip().duration));
-  };
   function updateAraBody(dt, speedH, aiming, firing, isReloading) {
     var A = araBody; if (!A) return;
     if (A.lock > 0) A.lock = Math.max(0, A.lock - dt);
@@ -1472,6 +1480,8 @@
     A.wasGround = onGround;
     if (A.lock > 0) {
       // a one-shot clip is still playing
+    } else if (emoteOn && A.actions[emoteId]) {
+      setAraAction(emoteId, 0.14, 1);                       // wave, bow, clap, cheer, thumbs up, dance
     } else if (!onGround) {
       if (P.vel.y > 0.6) setAraAction(A.airT < 0.22 ? 'jump_start' : 'jump_air', 0.1, A.airT < 0.22 ? 1.6 : 1);
       else setAraAction('fall', 0.12, 1);
@@ -1487,12 +1497,26 @@
       var side = inp.moveX || 0, fwd = inp.moveY || 0;
       var want;
       if (aiming && Math.abs(side) > 0.35 && Math.abs(side) > Math.abs(fwd) * 0.6) want = side > 0 ? 'rifle_strafe_right' : 'rifle_strafe_left';
-      else want = speedH > SPEED * charSpeed * boostMult * 0.86 ? 'rifle_sprint' : 'rifle_run';
+      else want = speedH > SPEED * charSpeed * boostMult * (P.petSpeed || 1) * 0.86 ? 'rifle_sprint' : 'rifle_run';
       setAraAction(want, 0.16, 1);
     } else {
       setAraAction(aiming ? 'rifle_aim' : 'rifle_idle', 0.18, 1);
     }
     A.mixer.update(dt);
+    // The Ara library has no crouch or slide clips: squash and tilt the whole body instead.
+    if (A.wrap) {
+      var fbX = 0, fbY = 0, fbTw = 0;
+      if (emoteK > 0.003 && emoteId && !A.actions[emoteId]) {   // clip missing in this build: bow / hop / twist the whole figure
+        if (emoteId === 'bow') fbX = -1.0 * Math.min(1, Math.sin(Math.PI * Math.min(1, emoteT / EMOTES.bow.dur)) * 1.4);
+        else if (emoteId === 'cheer') fbY = 0.14 * Math.abs(Math.sin(emoteT * 7.5));
+        else if (emoteId === 'dance_groove') { fbY = 0.06 * Math.abs(Math.sin(emoteT * 6.9)); fbTw = Math.sin(emoteT * 3.45) * 0.45; }
+        else fbY = 0.03 * Math.abs(Math.sin(emoteT * 5));
+      }
+      A.wrap.scale.y = 1 - 0.26 * stanceK.crouch - 0.38 * stanceK.slide;
+      A.wrap.rotation.x = -0.12 * stanceK.crouch + 0.55 * stanceK.slide + fbX * emoteK;
+      A.wrap.rotation.y = Math.PI + fbTw * emoteK;
+      A.wrap.position.y = fbY * emoteK;
+    }
     // Hold the game weapon in the Ara right hand and point it with the aim.
     if (A.pivot && A.hand) {
       bodyRoot.updateMatrixWorld(true);
@@ -1571,7 +1595,7 @@
   }
 
   function thirdPersonCamera(dt, adsK) {
-    var headX = P.pos.x, headY = P.pos.y + EYE, headZ = P.pos.z;
+    var headX = P.pos.x, headY = P.pos.y + eyeNow, headZ = P.pos.z;
     var tp = clamp(P.pitch, -1.3, 1.3), cp = Math.cos(tp), sp = Math.sin(tp);
     var sy = Math.sin(P.yaw), cyw = Math.cos(P.yaw);
     var fx = -sy * cp, fy = sp, fz = -cyw * cp;
@@ -1615,12 +1639,12 @@
     } else if (!moveYawSet) {
       moveYawSm = P.yaw; moveYawSet = true;
     }
-    var faceAim = aiming || firing || cooldown > 0.05;
+    var faceAim = aiming || firing || cooldown > 0.05 || emoteOn;
     var targetYaw = faceAim ? P.yaw : moveYawSm;
     // When aiming or firing, turn the torso a little to the right so the rifle
     // angles toward the crosshair and reads clearly from the over-shoulder camera.
         // The Ara model turns its whole body to the aim; the old rig added a little extra turn.
-    var aimTurn = araBody ? 0 : (faceAim ? (aiming ? 0.32 : 0.22) : 0);
+    var aimTurn = (araBody || emoteOn) ? 0 : (faceAim ? (aiming ? 0.32 : 0.22) : 0);
 
     bodyRoot.rotation.y = angleLerp(bodyRoot.rotation.y, targetYaw - aimTurn, Math.min(1, dt * 10));
     bodyRoot.position.set(P.pos.x, P.pos.y, P.pos.z);
@@ -1636,7 +1660,7 @@
     }
 
     var hip = bodyParts;
-    var maxSpd = SPEED * charSpeed * boostMult;
+    var maxSpd = SPEED * charSpeed * boostMult * (P.petSpeed || 1);
 
     // ---- human gait state: stride phase, run amount, ground blend, aim blend
     var runTarget = onGround ? clamp(speedH / (maxSpd * 0.8), 0, 1.15) : 0;
@@ -1648,7 +1672,7 @@
     var landK = clamp(landDip / 0.14, 0, 1);
     var g = groundK, a = 1 - groundK;
     var p = animPhase, s = Math.sin(p), cs = Math.cos(p);
-    var stride = runK * (1 - aimK * 0.35);
+    var stride = runK * (1 - aimK * 0.35) * (1 - stanceK.slide) * (1 - 0.4 * stanceK.crouch);
 
     // ---- legs: thigh swing, knee flex on the recovery, ankle roll, air tuck,
     // landing crouch. Knee bends backward (negative X) like a real leg.
@@ -1691,6 +1715,33 @@
       hip.head.rotation.z = 0;
     }
 
+    // ---- stance: crouch sinks the pelvis and folds the knees (soles stay flat);
+    // slide throws the lead leg out, tucks the other and leans the whole body back.
+    var cK = stanceK.crouch, sK = stanceK.slide;
+    if (cK > 0.002 || sK > 0.002) {
+      hip.hips.position.y -= 0.36 * cK + 0.62 * sK;
+      hip.hips.rotation.x += 0.42 * sK;
+      hip.legL.rotation.x += 0.9 * cK + 0.85 * sK;
+      hip.legR.rotation.x += 0.9 * cK + 0.1 * sK;
+      hip.shinL.rotation.x += -1.8 * cK - 0.1 * sK;
+      hip.shinR.rotation.x += -1.8 * cK - 1.9 * sK;
+      hip.footL.rotation.x += 0.9 * cK + 0.2 * sK;
+      hip.footR.rotation.x += 0.9 * cK + 0.4 * sK;
+      hip.torso.rotation.x -= 0.2 * cK;
+      if (hip.head) hip.head.rotation.x += 0.15 * cK - 0.35 * sK;
+    }
+
+    // ---- emote: body offsets (the arms are blended below)
+    var ew = Math.min(1, emoteK);
+    if (ew > 0.003 && emoteId) {
+      emotePose(emoteId, emoteT);
+      hip.hips.position.y += EP.hipY * ew; hip.hips.rotation.z += EP.hipRz * ew;
+      hip.torso.rotation.x += EP.torX * ew; hip.torso.rotation.y += EP.torY * ew; hip.torso.rotation.z += EP.torZ * ew;
+      if (hip.head) { hip.head.rotation.x += EP.headX * ew; hip.head.rotation.z += EP.headZ * ew; }
+      hip.legL.rotation.x += EP.legL * ew; hip.legR.rotation.x += EP.legR * ew;
+      hip.shinL.rotation.x += EP.shinL * ew; hip.shinR.rotation.x += EP.shinR * ew;
+    }
+
     // ---- arms: two-handed rifle hold with a small gait sway. Positive X
     // raises the arm forward (-Z is the model's front); Z pulls the hands in.
     var aimAmt = aimK;
@@ -1703,6 +1754,10 @@
       var q = 1 - throwAnimT / 0.45;
       tShoulderR = -0.6 + Math.sin(q * Math.PI) * 2.8;
     }
+    if (ew > 0.003 && emoteId) {
+      tShoulderR += (EP.aR - tShoulderR) * ew; tShoulderL += (EP.aL - tShoulderL) * ew;
+      tShoulderRZ += (EP.aRz - tShoulderRZ) * ew; tShoulderLZ += (EP.aLz - tShoulderLZ) * ew;
+    }
     var armK = Math.min(1, dt * 10);
     hip.armR.rotation.x += (tShoulderR - hip.armR.rotation.x) * armK;
     hip.armL.rotation.x += (tShoulderL - hip.armL.rotation.x) * armK;
@@ -1710,6 +1765,10 @@
     hip.armL.rotation.z += (tShoulderLZ - hip.armL.rotation.z) * armK;
     hip.elbowR.rotation.x = (0.95 + 0.15 * aimAmt) + (isReloading ? 0.5 : 0);
     hip.elbowL.rotation.x = (1.05 + 0.15 * aimAmt) + (isReloading ? Math.sin(reloadAnim * Math.PI) * 0.6 : 0);
+    if (ew > 0.003 && emoteId) {
+      hip.elbowR.rotation.x += (EP.eR - hip.elbowR.rotation.x) * ew;
+      hip.elbowL.rotation.x += (EP.eL - hip.elbowL.rotation.x) * ew;
+    }
     // Keep the rifle level: cancel the arm and torso pitch on the gun group,
     // then let it follow the camera pitch a little so it points at the aim.
     var gunPitch = -(hip.armR.rotation.x + hip.elbowR.rotation.x + hip.torso.rotation.x) + clamp(P.pitch, -0.6, 0.6) * 0.55;
@@ -2183,6 +2242,7 @@
     regenFx.length = 0; regenActive = false; regenSecInt = -1; boostMult = 1; boostT = 0;
     applySettings();
     P.onGround = onGround = true;
+    resetStance();
     for (var a = 0; a < NW; a++) { ammo[a].mag = WEAPONS[a].magSize; ammo[a].reserve = WEAPONS[a].reserveStart; }
     cur = 0; P.weaponIndex = 0;
     cooldown = 0; bloom = 0; reloading = false; reloadTimer = 0; autoReload = false;
@@ -2254,6 +2314,7 @@
     emit('damaged', dx, dz);
     shake = Math.min(1.5, shake + 0.4 + amount * 0.02);
     hitFlinchT = 0.25;
+    P.cancelEmote();
     if (P.health <= 0) {
       P.dead = true;
       if (VA.Game && VA.Game.over) VA.Game.over();
@@ -2270,7 +2331,7 @@
     var cs = collidersList();
     for (var i = 0; i < cs.length; i++) {
       var c = cs[i];
-      if (p.y < c.maxY - EPS && p.y + HEIGHT > c.minY + EPS &&
+      if (p.y < c.maxY - EPS && p.y + curH > c.minY + EPS &&
           p.z + RADIUS > c.minZ && p.z - RADIUS < c.maxZ &&
           p.x + RADIUS > c.minX && p.x - RADIUS < c.maxX) {
         p.x = d > 0 ? c.minX - RADIUS - PUSH : c.maxX + RADIUS + PUSH;
@@ -2285,7 +2346,7 @@
     var cs = collidersList();
     for (var i = 0; i < cs.length; i++) {
       var c = cs[i];
-      if (p.y < c.maxY - EPS && p.y + HEIGHT > c.minY + EPS &&
+      if (p.y < c.maxY - EPS && p.y + curH > c.minY + EPS &&
           p.x + RADIUS > c.minX && p.x - RADIUS < c.maxX &&
           p.z + RADIUS > c.minZ && p.z - RADIUS < c.maxZ) {
         p.z = d > 0 ? c.minZ - RADIUS - PUSH : c.maxZ + RADIUS + PUSH;
@@ -2303,13 +2364,13 @@
       var c = cs[i];
       if (p.x + RADIUS > c.minX && p.x - RADIUS < c.maxX &&
           p.z + RADIUS > c.minZ && p.z - RADIUS < c.maxZ &&
-          p.y < c.maxY && p.y + HEIGHT > c.minY) {
+          p.y < c.maxY && p.y + curH > c.minY) {
         if (d <= 0 && prev >= c.maxY - 0.02) {
           p.y = c.maxY;
           if (P.vel.y < 0) { landImpact = Math.min(landImpact, P.vel.y); P.vel.y = 0; }
           onGround = true;
-        } else if (d > 0 && prev + HEIGHT <= c.minY + 0.02) {
-          p.y = c.minY - HEIGHT;
+        } else if (d > 0 && prev + curH <= c.minY + 0.02) {
+          p.y = c.minY - curH;
           if (P.vel.y > 0) P.vel.y = 0;
         }
       }
@@ -2321,13 +2382,185 @@
     }
   }
 
+  // ---------------------------------------------------------------- stance: crouch + slide
+  // Is there room for the capsule at height h on the spot where the player stands?
+  function fits(h) {
+    var p = P.pos, cs = collidersList();
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i];
+      if (p.y < c.maxY - EPS && p.y + h > c.minY + EPS &&
+          p.x + RADIUS > c.minX && p.x - RADIUS < c.maxX &&
+          p.z + RADIUS > c.minZ && p.z - RADIUS < c.maxZ) return false;
+    }
+    return true;
+  }
+  function baseSpeed() { return SPEED * charSpeed * boostMult * (P.petSpeed || 1); }
+  function startSlide(spd) {
+    var dx = P.vel.x, dz = P.vel.z, l = Math.sqrt(dx * dx + dz * dz) || 1, base = baseSpeed();
+    slideDX = dx / l; slideDZ = dz / l;
+    slideV0 = Math.min(base * 1.75, Math.max(spd, base) * SLIDE_BOOST);
+    slideCur = slideV0; slideT = 0; sliding = true; slideHits.length = 0;
+    emit('slide', true);
+  }
+  function endSlide() {
+    if (!sliding) return;
+    sliding = false; slideCd = SLIDE_CD; emit('slide', false);
+  }
+
+  // Runs before physics: crouch / slide state machine, collider height, speed multiplier.
+  function stanceBefore(dt, hold, edge, tap, wishX, wishZ, wishLen) {
+    var base = baseSpeed();
+    var spd = Math.sqrt(P.vel.x * P.vel.x + P.vel.z * P.vel.z);
+    if (slideCd > 0) slideCd -= dt;
+    var canSlide = onGround && !sliding && slideCd <= 0 && spd > base * 0.72;
+    if (edge || tap) {
+      if (canSlide) startSlide(spd);
+      else if (tap) crouchLatched = !crouchLatched;     // touch button: tap to crouch, tap again to stand
+    }
+    var wantDuck = hold || crouchLatched;
+    if (sliding) {
+      slideT += dt;
+      var u = slideT / SLIDE_TIME, vEnd = base * CROUCH_SPEED * 1.05;
+      slideCur = vEnd + Math.max(0, slideV0 - vEnd) * Math.pow(Math.max(0, 1 - u), 1.6);   // eases down to crouch-walk speed
+      if (u >= 1 || !onGround || jumpBuf > 0) endSlide();                                   // a jump keeps the momentum
+      else {
+        if (wishLen > 0.1) {                              // steer a little while sliding
+          var cur = Math.atan2(slideDX, slideDZ), want = Math.atan2(wishX, wishZ);
+          cur = angleLerp(cur, want, Math.min(1, dt * 2.2));
+          slideDX = Math.sin(cur); slideDZ = Math.cos(cur);
+        }
+        P.vel.x = slideDX * slideCur; P.vel.z = slideDZ * slideCur;
+      }
+    }
+    // collider height: crouch / slide lower it at once, standing up needs headroom
+    var tgt = sliding ? H_S : (wantDuck ? H_C : HEIGHT);
+    if (tgt > curH) {
+      if (!fits(tgt)) tgt = (tgt > H_C && curH < H_C && fits(H_C)) ? H_C : curH;     // low ceiling: stay ducked
+    }
+    curH = tgt;
+    var ducked = curH < HEIGHT - 0.01;
+    var eyeT = curH >= HEIGHT - 0.01 ? EYE : (curH >= H_C - 0.01 ? EYE_C : EYE_S);
+    eyeNow += clamp(eyeT - eyeNow, -dt * 9, dt * 6);
+    stanceMul = (!sliding && ducked) ? CROUCH_SPEED : 1;
+    P.height = curH; P.crouched = ducked && !sliding; P.sliding = sliding;
+    stanceK.crouch += ((P.crouched ? 1 : 0) - stanceK.crouch) * Math.min(1, dt * 10);
+    stanceK.slide += ((sliding ? 1 : 0) - stanceK.slide) * Math.min(1, dt * 12);
+    var st = sliding ? 'slide' : (P.crouched ? 'crouch' : 'stand');
+    if (st !== lastStance) { lastStance = st; emit('stance', st); }
+  }
+
+  // Runs after physics: wall stops the slide, landing while ducked starts one, the slide knocks small enemies over.
+  function stanceAfter(dt, landed) {
+    var spd = Math.sqrt(P.vel.x * P.vel.x + P.vel.z * P.vel.z), base = baseSpeed();
+    if (!sliding && landed && (crouchLatched || (VA.input && VA.input.crouch)) && slideCd <= 0 && spd > base * 0.72) startSlide(spd);
+    if (!sliding) return;
+    if (slideT > 0.12 && spd < slideCur * 0.4) { endSlide(); return; }          // ran into a wall
+    var en = VA.enemies || [];
+    for (var i = 0; i < en.length && slideHits.length < 3; i++) {
+      var e = en[i];
+      if (!e || e.dead || e.kind === 'mimic' || slideHits.indexOf(e) >= 0) continue;
+      var dx = e.pos.x - P.pos.x, dz = e.pos.z - P.pos.z, d = Math.sqrt(dx * dx + dz * dz);
+      var rr = RADIUS + (e.radius || (e.def && e.def.radius) || 0.5) + 0.35;
+      if (d > rr || Math.abs(e.pos.y - P.pos.y) > 1.6 || (dx * slideDX + dz * slideDZ) < -0.2 * d) continue;
+      slideHits.push(e);
+      try { e.takeDamage(SLIDE_DMG, new THREE.Vector3(e.pos.x, P.pos.y + 0.5, e.pos.z)); } catch (err) { /* ignore */ }
+      if (VA.Enemies && VA.Enemies.stun) VA.Enemies.stun(e, 0.9);
+      if (VA.World && VA.World.spawnBurst) VA.World.spawnBurst(e.pos.x, P.pos.y + 0.3, e.pos.z, 0xe8e0c8, 6);
+      emit('slidehit', e.kind || '');
+    }
+  }
+  // ---- emote helpers
+  P.EMOTE_IDS = EMOTE_IDS;
+  P.emote = function (id) {
+    if (!EMOTES[id] || !VA.state || !VA.state.playing || VA.state.paused || P.dead || sliding || !onGround) return false;
+    emoteId = id; emoteOn = true; emoteT = 0;
+    reloading && cancelReload();
+    emit('emote', id);
+    return true;
+  };
+  P.cancelEmote = function () {
+    if (!emoteOn) return;
+    emoteOn = false; emit('emote', '');
+  };
+  P.emoting = function () { return emoteOn || emoteK > 0.02; };
+  P.emoteState = function () { return { id: emoteId, on: emoteOn, t: emoteT, k: emoteK }; };
+
+  // Pose targets for one emote at time t (EP is reused every frame). Rig: +X arm rotation swings forward,
+  // +Z lifts the right arm out sideways (the left arm mirrors it with -Z); torso -X leans forward.
+  function emotePose(id, t) {
+    var o = EP, k;
+    for (k in o) o[k] = 0;
+    var u = EMOTES[id] && EMOTES[id].dur ? Math.min(1, t / EMOTES[id].dur) : 0, b, c, beat, sw, hop;
+    o.aR = 0.05; o.aL = 0.05; o.aRz = -0.1; o.aLz = 0.1; o.eR = 0.2; o.eL = 0.2;
+    if (id === 'wave') {
+      var wv = Math.sin(t * 9);
+      o.aR = 0.2; o.aRz = 2.5 + wv * 0.3; o.eR = 0.35 + 0.3 * Math.sin(t * 9 + 1.2);
+      o.torZ = Math.sin(t * 3) * 0.04; o.headZ = Math.sin(t * 3) * 0.08; o.headX = -0.05;
+    } else if (id === 'bow') {
+      b = Math.min(1, Math.sin(Math.PI * u) * 1.4);
+      o.torX = -1.15 * b; o.headX = 0.3 * b; o.hipY = -0.03 * b; o.shinL = -0.1 * b; o.shinR = -0.1 * b;
+      o.aR = 0.3 + 0.2 * b; o.aL = 0.3 + 0.2 * b; o.aRz = -0.1; o.aLz = 0.2; o.eR = 0.3; o.eL = 0.3;
+    } else if (id === 'clap') {
+      c = 0.5 + 0.5 * Math.sin(t * 6.283 * 3.2);
+      o.aR = 1.2; o.aL = 1.2; o.aRz = 0.2 - 0.5 * c; o.aLz = -0.2 + 0.5 * c; o.eR = 1.45; o.eL = 1.45;
+      o.hipY = -0.012 * c; o.headX = -0.08; o.torX = 0.06;
+    } else if (id === 'cheer') {
+      hop = Math.abs(Math.sin(t * 7.5));
+      o.aR = 0.1; o.aL = 0.1; o.aRz = 2.75 + Math.sin(t * 10) * 0.12; o.aLz = -2.75 - Math.sin(t * 10) * 0.12; o.eR = 0.2; o.eL = 0.2;
+      o.hipY = 0.1 * hop - 0.05 * (1 - hop); o.headX = -0.35; o.torX = 0.12;
+      o.legL = 0.25 * (1 - hop); o.legR = 0.25 * (1 - hop); o.shinL = -0.5 * (1 - hop); o.shinR = -0.5 * (1 - hop);
+    } else if (id === 'thumbs_up') {
+      var nod = Math.sin(t * 5);
+      o.aR = 1.35 + nod * 0.08; o.aRz = -0.05; o.eR = 1.25; o.aL = -0.2; o.aLz = -0.5; o.eL = 1.9;
+      o.headX = nod * 0.12; o.torX = 0.06; o.torZ = -0.03;
+    } else if (id === 'dance_groove') {
+      beat = t * 6.283 * 2.2; sw = Math.sin(beat * 0.5);
+      var lift = Math.max(0, sw), liftR = Math.max(0, -sw);
+      o.hipY = -0.06 * Math.abs(Math.sin(beat * 0.5)) * 1.0; o.hipRz = sw * 0.14;
+      o.torY = sw * 0.4; o.torZ = -sw * 0.08; o.headX = Math.sin(beat) * 0.1; o.headZ = sw * 0.12;
+      o.legL = 0.5 * lift; o.shinL = -0.9 * lift; o.legR = 0.5 * liftR; o.shinR = -0.9 * liftR;
+      o.aR = 0.9 + Math.sin(beat) * 0.45; o.aRz = 1.35 + sw * 0.4; o.eR = 1.0 + Math.sin(beat) * 0.4;
+      o.aL = 0.9 - Math.sin(beat) * 0.45; o.aLz = -1.35 + sw * 0.4; o.eL = 1.0 - Math.sin(beat) * 0.4;
+    }
+  }
+
+  // Camera in front of the character, looking back at them (blend weight emoteK). Dance and cheer orbit slowly.
+  function emoteCamera(dt) {
+    var cam = VA.camera;
+    if (!emoteLook) emoteLook = new THREE.PerspectiveCamera();
+    var orb = (emoteId === 'dance_groove' || emoteId === 'cheer') ? Math.sin(emoteT * 0.9) * 0.55 : Math.sin(emoteT * 0.5) * 0.12;
+    emoteOrbit += (orb - emoteOrbit) * Math.min(1, dt * 3);
+    var ang = P.yaw + emoteOrbit, fx = -Math.sin(ang), fz = -Math.cos(ang);
+    var cx = P.pos.x + fx * 2.8, cy = P.pos.y + 1.45, cz = P.pos.z + fz * 2.8;
+    var ox = P.pos.x, oy = P.pos.y + 1.2, oz = P.pos.z;
+    var dx = cx - ox, dy = cy - oy, dz = cz - oz, dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (VA.rayWorld && dist > 1e-3) {
+      var hit = VA.rayWorld(ox, oy, oz, dx / dist, dy / dist, dz / dist, dist);
+      if (hit < dist) { var d2 = Math.max(0.7, hit - 0.25); cx = ox + dx / dist * d2; cy = oy + dy / dist * d2; cz = oz + dz / dist * d2; }
+    }
+    var w = Math.min(1, emoteK * 1.15);
+    cam.position.x += (cx - cam.position.x) * w; cam.position.y += (cy - cam.position.y) * w; cam.position.z += (cz - cam.position.z) * w;
+    emoteLook.position.set(cx, cy, cz);
+    emoteLook.lookAt(P.pos.x, P.pos.y + 1.12, P.pos.z);
+    emoteLook.updateMatrixWorld(true);
+    cam.quaternion.slerp(emoteLook.quaternion, w);
+  }
+
+  function resetStance() {
+    curH = HEIGHT; eyeNow = EYE; crouchLatched = false; sliding = false; slideT = 0; slideCd = 0; slideCur = 0;
+    slideRoll = 0; slideFov = 0; stanceMul = 1; lastStance = 'stand'; stanceK.crouch = 0; stanceK.slide = 0;
+    slideHits.length = 0; P.height = HEIGHT; P.crouched = false; P.sliding = false;
+    emoteId = ''; emoteOn = false; emoteT = 0; emoteK = 0; emoteOrbit = 0;
+    if (VA.input) { VA.input.crouch = false; VA.input.crouchEdge = false; VA.input.crouchTap = false; }
+  }
+
   function physics(dt, wishX, wishZ, wishLen) {
     var v = P.vel;
-    var SPD = SPEED * charSpeed * boostMult;
-    // horizontal velocity toward target
+    var SPD = SPEED * charSpeed * boostMult * (P.petSpeed || 1) * stanceMul;
+    // horizontal velocity toward target (a slide keeps its own momentum instead)
     var tx = wishX * SPD, tz = wishZ * SPD;
     var ax = tx - v.x, az = tz - v.z;
-    var dl = Math.sqrt(ax * ax + az * az);
+    var dl = sliding ? 0 : Math.sqrt(ax * ax + az * az);
     if (dl > 1e-5) {
       var rate = onGround ? (wishLen > 0.01 ? GROUND_ACCEL : GROUND_DECEL)
                           : (wishLen > 0.01 ? AIR_ACCEL : AIR_DECEL);
@@ -2438,6 +2671,7 @@
     } else {
       spread = w.spread + bloom + w.moveSpread * spd + (onGround ? 0 : 0.8 * D2R);
     }
+    if (P.crouched) spread *= 0.75;                  // steadier aim while crouched
     var tanS = Math.tan(spread);
 
     // muzzle world position (matrices were updated this frame)
@@ -2598,15 +2832,26 @@
     if (inp.viewToggle) { inp.viewToggle = false; P.toggleView(); }
     if (jumpBuf > 0) jumpBuf -= dt;
 
+    // ---- emotes: any action cancels; the weight eases the camera round to the front and back again
+    if (emoteOn) {
+      emoteT += dt;
+      var ed = EMOTES[emoteId];
+      if ((ed && ed.dur && emoteT >= ed.dur) || !onGround || sliding || (Math.abs(inp.moveX || 0) + Math.abs(inp.moveY || 0)) > 0.15 ||
+          inp.fire || inp.aim || inp.crouch || inp.crouchEdge || inp.crouchTap || jumpBuf > 0 || wantReload || wantSwitch || wantGrenade || slot >= 0) P.cancelEmote();
+    } else if (emoteId) emoteT += dt;                        // keep animating while the pose blends out
+    emoteK += ((emoteOn ? 1 : 0) - emoteK) * Math.min(1, dt * 7);
+    if (!emoteOn && emoteK < 0.004) { emoteK = 0; emoteId = ''; }
+
     // ---- aim down sights
     var aiming = !!inp.aim && !swapping && !reloading;
     adsT = approach(adsT, aiming ? 1 : 0, dt * (W().adsSpeed || 9));
     var adsK = adsT * adsT * (3 - 2 * adsT);
     emitScope(cur === 3 && aiming && adsT > 0.92);
     curEffectiveView = scoped ? 'first' : P.view;
+    if (emoteK > 0.02) curEffectiveView = 'third';           // emotes are always watched from the front
     vm.visible = (curEffectiveView === 'first');
     if (bodyRoot) bodyRoot.visible = (curEffectiveView === 'third');
-    setWorldGunVisible(curEffectiveView === 'third');
+    setWorldGunVisible(curEffectiveView === 'third' && !(emoteOn || emoteK > 0.35));
 
     // ---- grenades
     if (grenadeCd > 0) grenadeCd -= dt;
@@ -2623,15 +2868,20 @@
     var wishX = -sy * myIn + cy * mxIn;
     var wishZ = -cy * myIn - sy * mxIn;
     var wasGround = onGround;
+    var crEdge = !!inp.crouchEdge, crTap = !!inp.crouchTap; inp.crouchEdge = false; inp.crouchTap = false;
+    stanceBefore(dt, !!inp.crouch, crEdge, crTap, wishX, wishZ, ml);
     physics(dt, wishX, wishZ, ml);
     P.onGround = onGround;
+    stanceAfter(dt, onGround && !wasGround);
     if (onGround && !wasGround && landImpact < -5) {
       landDip = Math.min(0.14, -landImpact * 0.007);
     }
     landDip = Math.max(0, landDip - dt * 0.7 - landDip * dt * 8);
 
     var speed = Math.sqrt(P.vel.x * P.vel.x + P.vel.z * P.vel.z);
-    var targetAmp = onGround ? Math.min(1, speed / (SPEED * charSpeed * boostMult)) : 0;
+    var targetAmp = (onGround && !sliding) ? Math.min(1, speed / (SPEED * charSpeed * boostMult * (P.petSpeed || 1))) : 0;
+    slideRoll += ((sliding ? 0.05 : 0) - slideRoll) * Math.min(1, dt * 9);
+    slideFov += ((sliding ? 7 : 0) - slideFov) * Math.min(1, dt * 8);
     bobAmp += (targetAmp - bobAmp) * Math.min(1, dt * 10);
     if (onGround) bobPhase += dt * speed * 1.45;
     roll += ((-mxIn * 0.014) - roll) * Math.min(1, dt * 8);
@@ -2655,16 +2905,17 @@
     cam.rotation.order = 'YXZ';
     cam.position.set(
       P.pos.x + Math.cos(P.yaw) * bobX,
-      P.pos.y + EYE + bobY + breathe - landDip,
+      P.pos.y + eyeNow + bobY + breathe - landDip,
       P.pos.z - Math.sin(P.yaw) * bobX
     );
-    var rollNow = (curEffectiveView === 'third') ? 0 : roll;
+    var rollNow = (curEffectiveView === 'third') ? 0 : roll + slideRoll;
     cam.rotation.set(
       clamp(P.pitch + recoilP, -1.5, 1.5) + shy,
       P.yaw + recoilY + shx,
       rollNow + (shake > 0 ? (Math.random() - 0.5) * 0.03 * shake : 0)
     );
     if (curEffectiveView === 'third') thirdPersonCamera(dt, adsK);
+    if (emoteK > 0.003) emoteCamera(dt);
     if (VA.Juice && VA.Juice.applyCamera) VA.Juice.applyCamera(VA.camera, dt);
     updateBody(dt, aiming, !!inp.fire, reloading);
 
@@ -2672,7 +2923,7 @@
     var baseFov = (VA.settings && +VA.settings.fov) || 78;
     var zoomNow = 1 + ((W().zoom || 1.25) - 1) * adsK;
     zoomRatio = 1 / zoomNow;
-    var tf = baseFov / zoomNow;
+    var tf = baseFov / zoomNow + slideFov * (1 - adsK);
     if (Math.abs(cam.fov - tf) > 0.01) { cam.fov = tf; cam.updateProjectionMatrix(); }
     fovTouched = true;
 
@@ -2739,11 +2990,11 @@
     var bz = BASE_Z + (w.adsZ - BASE_Z) * adsK;
     var gx = bx + Math.cos(bobPhase) * 0.012 * bobAmp * bobScale + swayX * swayMul;
     var gy = by + Math.abs(Math.sin(bobPhase)) * 0.014 * bobAmp * bobScale - 0.007 * bobAmp * bobScale + swayY * swayMul
-             - low * 0.38 - reloadAnim * 0.06 - landDip * 0.6 + breathe * 1.5;
+             - low * 0.38 - reloadAnim * 0.06 - landDip * 0.6 + breathe * 1.5 - slideRoll * 1.4;
     var gz = bz + kickZ + wallPush * (1 - adsK * 0.6);
     var grx = kickRot - low * 0.75 - reloadAnim * 0.3 + swayRX * swayMul - wallPush * 0.5;
     var gry = swayRY * swayMul + reloadAnim * 0.12 + wallPush * 0.5;
-    var grz = -reloadAnim * 0.28 + low * 0.2 - swayX * 1.5 * swayMul;
+    var grz = -reloadAnim * 0.28 + low * 0.2 - swayX * 1.5 * swayMul - slideRoll * 2.6;
 
     var model = models[cur];
     pumpClock += dt;
